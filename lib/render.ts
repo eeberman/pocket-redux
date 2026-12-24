@@ -1,3 +1,4 @@
+import { access, rename, writeFile } from "node:fs/promises";
 import type { Browser } from "playwright-core";
 import { openGate } from "./gate.ts";
 import { BROWSER } from "./fetch-page.ts";
@@ -14,13 +15,32 @@ const BLANK = 0.0105;
 const LOCAL = process.env.READER_CHROME;
 export const canRender = () => !!process.env.VERCEL || !!LOCAL;
 
-async function launch(proxy: string): Promise<Browser> {
+/** The server's browser knows only Western letters. Other scripts need a font, which stays until the server restarts. */
+const FONTS = [
+  { name: "cjk.otf", needs: /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/, url: "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Regular.otf" },
+  { name: "emoji.ttf", needs: /\p{Extended_Pictographic}/u, url: "https://raw.githubusercontent.com/googlefonts/noto-emoji/v2.047/fonts/NotoColorEmoji.ttf" },
+];
+async function addFonts(text: string) {
+  await Promise.all(FONTS.filter((f) => f.needs.test(text)).map(async ({ name, url }) => {
+    const path = `/tmp/fonts/${name}`;
+    try {
+      if (await access(path).then(() => true, () => false)) return;
+      const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+      if (!res.ok) throw new Error(String(res.status));
+      await writeFile(`${path}.part`, new Uint8Array(await res.arrayBuffer()));
+      await rename(`${path}.part`, path);
+    } catch (e) { console.warn(`No font ${name}: ${(e as Error).message}`); }
+  }));
+}
+
+async function launch(proxy: string, text: string): Promise<Browser> {
   const { chromium } = await import("playwright-core");
   const settings = { proxy: { server: proxy, bypass: "<-loopback>" }, env: { HOME: "/tmp", PATH: process.env.PATH ?? "" } };
   const extra = ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--hide-scrollbars"];
   if (LOCAL) return chromium.launch({ ...settings, executablePath: LOCAL, args: extra });
   const { default: lambda } = await import("@sparticuz/chromium");
   const executablePath = await lambda.executablePath();
+  await addFonts(text);
   // The library puts the fonts and shared files where the browser looks for them, through these variables.
   const env = { ...settings.env, ...Object.fromEntries(["LD_LIBRARY_PATH", "FONTCONFIG_PATH", "HOME"].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : []))) };
   return chromium.launch({ ...settings, env, executablePath, args: [...lambda.args, ...extra], headless: true });
@@ -42,7 +62,7 @@ async function run(address: string, source?: string): Promise<Rendered> {
   const gate = await openGate();
   let browser: Browser | undefined;
   try {
-    browser = await launch(gate.address);
+    browser = await launch(gate.address, source ?? "");
     const page = await browser.newPage({
       viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1.5, userAgent: BROWSER, locale: "en-US",
       reducedMotion: "reduce", colorScheme: "light", acceptDownloads: false,
