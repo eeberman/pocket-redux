@@ -32,9 +32,14 @@ export function markVisuals(): Unit[] {
 
   // Reaction buttons, share icons and author thumbnails. A small picture inside a sentence can be a symbol, so it stays.
   for (const img of all("img") as HTMLImageElement[]) {
-    const { width, height } = img.getBoundingClientRect();
-    if (!img.complete || img.naturalWidth < 2 || !width || width > 48 || height > 48) continue;
-    if (clean(img.closest("p,li,td,th,dd,h1,h2,h3,h4,figure,blockquote")?.textContent).length < 25) img.remove();
+    if (!img.complete || img.naturalWidth < 2) continue;
+    const box = img.getBoundingClientRect();
+    // A picture in a closed popup has no size on the page, so its own size counts.
+    const size = Math.max(box.width, box.height) || Math.max(img.naturalWidth, img.naturalHeight) / 2;
+    if (size > 48) continue;
+    // From 32 up it is too large for a symbol, so a list item with a name beside it does not save it.
+    const sentence = img.closest(size < 32 ? "p,li,td,th,dd,h1,h2,h3,h4,figure,blockquote" : "p,td,th,figure,blockquote");
+    if (clean(sentence?.textContent).length < 25) img.remove();
   }
 
   // Cookie banners, sign-up boxes and bars that follow the reader.
