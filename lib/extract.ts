@@ -1,5 +1,6 @@
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
+import { addNotes, collectNotes, cutOffNote, prepare, showNotes } from "./prepare.ts";
 import { countWords, type FileLink } from "./types.ts";
 
 export type Extracted = {
@@ -71,6 +72,7 @@ export function extract(source: string, address: string): Extracted {
     try { el.setAttribute(attr, new URL(v, root).href); } catch { el.removeAttribute(attr); }
   };
   document.querySelectorAll("a[href]").forEach((a: Element) => absolute(a, "href"));
+  document.querySelectorAll("audio[src],source[src],video[src],iframe[src]").forEach((e: Element) => absolute(e, "src"));
   document.querySelectorAll("img").forEach((img: Element) => {
     // Many sites keep the real picture address in a data attribute until you scroll.
     const lazy = img.getAttribute("data-src") ?? img.getAttribute("data-original") ?? img.getAttribute("data-lazy-src");
@@ -80,6 +82,8 @@ export function extract(source: string, address: string): Extracted {
     img.removeAttribute("srcset");
   });
 
+  const notes = collectNotes(document as unknown as Document);
+  prepare(document as unknown as Document);
   // These two come first, because Readability takes the page apart.
   const files = findFiles(document as unknown as Document);
   const plain = document.querySelector("main,article") || files.length ? pageText(document as unknown as Document) : null;
@@ -93,7 +97,7 @@ export function extract(source: string, address: string): Extracted {
     site: tidy(article?.siteName) ?? site,
     excerpt: tidy(article?.excerpt) ?? meta("description"),
     lang: article?.lang || lang,
-    html: body?.html ?? null,
+    html: body && showNotes(cutOffNote(addNotes(body.html, notes), isArticle ? article!.textContent ?? "" : "")),
     words: body?.words ?? 0,
     files: found >= LONG_READ ? files.filter((f) => f.url === meta("citation_pdf_url")) : files,
   };

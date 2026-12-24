@@ -9,6 +9,7 @@ const csp = [
   `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${dev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' https: data: blob:",
+  "media-src 'self' https: blob:",
   "font-src 'self' data: blob:",
   "connect-src 'self' data: blob:" + (dev ? " ws:" : ""),
   "worker-src 'self' blob:",

@@ -19,7 +19,19 @@ type Props = {
 const TAP_MS = 350;
 const LIGHTS: Record<Light, string> = { day: "Day", dusk: "Dusk", night: "Night" };
 
-async function openBook(item: ItemWithText, reflow: () => void): Promise<{ source: Source; sections: Section[] }> {
+type Chapter = { title: string; s: number; id?: string; deep?: boolean };
+/** A long article has no chapters, but its headings do the same job. */
+function headings(doc: Document): Chapter[] {
+  const all = [...doc.querySelectorAll("h2,h3")].filter((h) => h.textContent?.trim());
+  if (all.length < 3) return [];
+  return all.map((h, n) => {
+    h.id ||= `part-${n}`;
+    return { title: h.textContent!.trim(), s: 0, id: h.id, deep: h.tagName === "H3" };
+  });
+}
+const RECORDING = /\.(mp3|m4a|wav|ogg|oga|opus)$/i;
+
+async function openBook(item: ItemWithText, reflow: () => void): Promise<{ source: Source; sections: Section[]; chapters?: Chapter[] }> {
   if (item.kind === "article") {
     const html = cleanHtml(item.html ?? "");
     const by = [item.author, item.site].filter(Boolean).join(", ");
@@ -30,9 +42,10 @@ async function openBook(item: ItemWithText, reflow: () => void): Promise<{ sourc
     const doc = new DOMParser().parseFromString(html, "text/html");
     const first = doc.querySelector("h1,h2");
     if (first?.textContent?.trim() === item.title) first.remove();
+    const chapters = headings(doc);
     const whole = head.outerHTML + doc.body.innerHTML;
     const sections = [{ title: item.title, html: whole, path: "", chars: textOf(whole).length }];
-    return { source: new FlowSource(sections, item.lang, reflow), sections };
+    return { source: new FlowSource(sections, item.lang, reflow), sections, chapters };
   }
   const bytes = await api.download(item.id);
   // A file that came from a link gets its real title and length on the first open.
@@ -56,15 +69,17 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
   const source = useRef<Source | null>(null);
   const dim = useRef<HTMLDivElement>(null);
   const [kind, setKind] = useState<string | null>(null);
-  const [chapters, setChapters] = useState<{ s: number; title: string }[]>([]);
+  const [chapters, setChapters] = useState<Chapter[]>([]);
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [slip, setSlip] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [bar, setBar] = useState(false);
   const [contents, setContents] = useState(false);
-  const latest = useRef({ prefs, slip, contents, onLeave, onEnd, onSlip });
-  latest.current = { prefs, slip, contents, onLeave, onEnd, onSlip };
+  const [big, setBig] = useState<{ src: string; alt: string; caption: string } | null>(null);
+  const player = useRef<{ audio: HTMLAudioElement; src: string } | null>(null);
+  const latest = useRef({ prefs, slip, contents, big, onLeave, onEnd, onSlip });
+  latest.current = { prefs, slip, contents, big, onLeave, onEnd, onSlip };
 
   // Open the piece.
   useEffect(() => {
@@ -77,7 +92,7 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
         if (gone) return book.source.dispose();
         source.current = book.source;
         setKind(item.kind);
-        setChapters(book.sections.map((b, s) => ({ s, title: b.title })).filter((c) => c.title));
+        setChapters(book.chapters ?? book.sections.map((b, s) => ({ s, title: b.title })).filter((c) => c.title));
         const bulk = Math.max(5, Math.min(26, (item.words || item.pages * 400) / 2500 + 4));
         let first = true;
         pager.current = new Pager(host.current!, book.source, place.start(item), { size: latest.current.prefs.size, two: true }, bulk, (v) => {
@@ -138,6 +153,8 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
     const restore = () => { if (!document.fullscreenElement) enter(latest.current.prefs.mode); };
     const down = (e: KeyboardEvent) => {
       if (e.key === "Escape") { e.preventDefault(); if (!e.repeat) press(); return; }
+      // While a picture fills the screen, every reading key puts it back. The page stays where it is.
+      if (latest.current.big && /^( |Enter|Arrow\w+|Page\w+)$/.test(e.key)) { e.preventDefault(); setBig(null); return; }
       const field = e.target instanceof HTMLInputElement ? e.target : null;
       const copying = (e.ctrlKey || e.metaKey) && /^[cvxa]$/i.test(e.key);
       if ((e.ctrlKey || e.metaKey || e.altKey) && !copying) {
@@ -156,7 +173,7 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
     };
     const up = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !hold.current) return;
-      if (release() < TAP_MS) setSlip((open) => !open);
+      if (release() < TAP_MS) latest.current.big ? setBig(null) : setSlip((open) => !open);
     };
     let away = false;
     const blur = () => { release(); away = true; };
@@ -192,7 +209,25 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
 
   useEffect(() => { if (note) { const t = setTimeout(() => setNote(null), 2200); return () => clearTimeout(t); } }, [note]);
 
+  // A recording stops when you leave the piece.
+  useEffect(() => () => { player.current?.audio.pause(); player.current = null; }, [id]);
+  const play = (src: string) => {
+    const now = player.current;
+    if (now?.src === src && !now.audio.paused) { now.audio.pause(); setNote("Paused"); return; }
+    if (now && now.src !== src) now.audio.pause();
+    const audio = now?.src === src ? now.audio : new Audio(src);
+    player.current = { audio, src };
+    audio.play().then(() => setNote("Playing. Click again to pause."), () => setNote("The recording did not play."));
+  };
+
   const clickPage = (e: React.MouseEvent) => {
+    const img = (e.target as Element).closest<HTMLImageElement>(".flow img");
+    if (img && img.clientWidth >= 100) {
+      e.preventDefault();
+      setSlip(false); setContents(false); setBar(false);
+      setBig({ src: img.currentSrc || img.src, alt: img.alt, caption: img.closest("figure")?.querySelector("figcaption")?.textContent?.trim() ?? "" });
+      return;
+    }
     const link = (e.target as Element).closest("a");
     if (link) {
       e.preventDefault();
@@ -202,6 +237,8 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
         const [path, hash = ""] = href.startsWith("#") ? [null, href.slice(1)] : href.slice(5).split("#");
         const to = flow?.find(path === null ? null : decodeURIComponent(path), view?.section ?? 0, decodeURIComponent(hash));
         if (to) pager.current?.go(to);
+      } else if (/^https?:/.test(href) && RECORDING.test(new URL(href).pathname)) {
+        play(href);
       } else if (/^https?:/.test(href)) {
         setNote("Sending the link to your list");
         api.save(href).then((r) => setNote(r.already ? "Already in your list" : "Added to your list"), (x) => setNote(x.message));
@@ -244,13 +281,23 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
       </nav>
       {contents && (
         <ol className="contents">
-          {chapters.map((c) => <li key={c.s}><button aria-current={view?.section === c.s} onClick={() => { setContents(false); setBar(false); pager.current?.go({ s: c.s, p: 0 }); }}>{c.title}</button></li>)}
+          {chapters.map((c) => <li key={c.id ?? c.s}><button className={c.deep ? "deep" : ""} aria-current={!c.id && view?.section === c.s} onClick={() => {
+            setContents(false); setBar(false);
+            const to = c.id && source.current instanceof FlowSource ? source.current.find(null, c.s, c.id) : { s: c.s, p: 0 };
+            if (to) pager.current?.go(to);
+          }}>{c.title}</button></li>)}
         </ol>
       )}
       {slip && (
         <form className="slip" onSubmit={(e) => { e.preventDefault(); writeSlip(new FormData(e.currentTarget).get("t") as string); }}>
           <input name="t" autoFocus autoComplete="off" maxLength={200} aria-label="A stray thought" placeholder="On your mind?" />
         </form>
+      )}
+      {big && (
+        <div className="big" role="dialog" aria-label={big.alt || "Picture"} onClick={() => setBig(null)}>
+          <img src={big.src} alt={big.alt} referrerPolicy="no-referrer" draggable={false} />
+          {big.caption && <p>{big.caption}</p>}
+        </div>
       )}
       {note && <p className="note" role="status">{note}</p>}
       <div className="dim" ref={dim} aria-hidden="true"><span>Keep holding to leave</span></div>

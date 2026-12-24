@@ -38,6 +38,7 @@ The server must run while you read.
 |---|---|
 | Add something | Paste a link or text on the list, or drop a file there: PDF, EPUB, Word (.docx), HTML, Markdown, text |
 | Turn the page | `→`, `Space`, or click the right page. `←` goes back |
+| Enlarge a picture or chart | Click it. Click again, or press `Esc` or `Space`, to put it back |
 | Write a stray thought | `N`, type it, `Enter` |
 | Leave | Hold `Esc`: five seconds off work, one second at work |
 | Change text size or light, or see the contents | Move the pointer to the top edge |

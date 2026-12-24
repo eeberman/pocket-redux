@@ -69,3 +69,33 @@ test("online, only the right passphrase gets in", async () => {
   });
   await env({ READER_PASSPHRASE: "short" }, async () => { assert.ok("error" in signIn("short")); assert.equal(await status({ host: "localhost" }), 401); });
 });
+const page = (body: string) => extract(`<html><head><title>T</title></head><body><main>${`<div><p>${"A long paragraph, with commas, that reads like an article. ".repeat(12)}</p></div>`.repeat(3)}${body}<p>${"The last part, which closes the piece. ".repeat(8)}</p></main></body></html>`, "https://a.com/x").html!;
+test("section headings survive layout class names, and keep their link address", () => {
+  const out = page(`<div class="scroll-mt-4 md:hidden" id="one"><div><h2><span>1. The start</span></h2></div></div><p>${"Words, and more words. ".repeat(10)}</p>`);
+  assert.match(out, /<h2 id="one"[^>]*><span>1\. The start<\/span><\/h2>/);
+});
+test("a row of pictures without words stays, once each", () => {
+  const img = (n: number) => `<div><img src="/${n}.jpg"></div>`;
+  assert.deepEqual([...page(`<div><button></button><div>${img(1)}${img(2)}${img(3)}${img(1)}</div></div>`).matchAll(/\/(\d)\.jpg/g)].map((m) => m[1]), ["1", "2", "3"]);
+});
+test("a recording becomes a link, and a chart leaves a note with its name", () => {
+  const out = page(`<section><div><button><svg></svg></button><span>Listen</span></div><audio><source src="/song.mp3"></audio></section>
+    <figure aria-label="Sales over time"><figcaption><p>Sales over time</p></figcaption><svg>${"<circle></circle>".repeat(30)}</svg></figure>`);
+  assert.match(out, /href="https:\/\/a\.com\/song\.mp3"/);
+  assert.match(out, /<aside>A chart is here.*Sales over time/s);
+  assert.doesNotMatch(out, /\[\[reader/);
+});
+test("a cut-off article says so, and a whole one does not", () => {
+  assert.match(page("<p>x</p>").replace(/$/, ""), /closes the piece/);
+  assert.doesNotMatch(page("<p>x</p>"), /free text ends/);
+  const cut = extract(`<html><body><article>${`<p>${"A long paragraph, with commas, for readers. ".repeat(15)}</p>`.repeat(4)}<h2>Subscribe for free to continue reading</h2></article></body></html>`, "https://a.com/y");
+  assert.match(cut.html!, /free text ends here/);
+});
+test("footnotes outside the article come back, and hidden slides stay", () => {
+  const p = `<p>${"A long paragraph, with commas, for readers. ".repeat(15)}</p>`;
+  const out = extract(`<html><body><main><article>${p}<p>A claim that needs a source, as they do.<a href="#fn1">1</a></p>${p}
+    <div><div aria-hidden="false"><h3>Step one</h3><p>The first thing that happened, in short.</p></div><div aria-hidden="true"><h3>Step two</h3><p>The second thing that happened, in short.</p></div></div>${p}</article>
+    <footer class="footer"><ol><li id="fn1">The source of the claim, with its page.</li></ol></footer></main></body></html>`, "https://a.com/z").html!;
+  assert.match(out, /<h2>Notes<\/h2><div id="fn1">The source of the claim/);
+  assert.match(out, /Step two/);
+});

@@ -54,6 +54,10 @@ In both modes the list is closed while you read. To change pieces, you put the c
 Web links, PDF, EPUB, Word, HTML, Markdown, plain text and pasted text.
 If a page's point is its files, such as a list of slide decks, the app names them and you choose. You asked for that page, so this is an answer and not a suggestion.
 Slides show one at a time.
+
+**Pictures and charts** stay small in the text. Click one, and it fills the screen. Click again, or press `Esc` or a reading key, and you are back at your sentence. It is a click and not a key, because a page can hold several pictures.
+**Recordings** play where they stand, and only when you click them.
+**Missing parts** are always named: *(assumed)* a chart, video or interactive drawing that the app finds but cannot keep leaves a note, and so does an article that a sign-in wall cuts off. Drawings that a page builds only while it runs can still go missing without a note.
 From the phone, you share a link to the app and it joins the list.
 
 ## Not in the first version
