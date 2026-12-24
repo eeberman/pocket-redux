@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { guard } from "../lib/auth.ts";
+import { guard, signIn } from "../lib/auth.ts";
 import { extract } from "../lib/extract.ts";
 import { decode } from "../lib/fetch-page.ts";
 import { assertPublic, cleanUrl, isPrivateAddress } from "../lib/url.ts";
@@ -33,10 +33,27 @@ test("a page without an article is reported, not saved as empty", () => {
 test("old character sets are decoded", () => {
   assert.equal(decode(new Uint8Array([0x93, 0x68, 0x69, 0x94]), "text/html; charset=windows-1252"), "“hi”");
 });
-test("only this computer and this app may call the API", async () => {
-  const h = guard<undefined>(async () => new Response("ok"));
-  const status = async (headers: Record<string, string>) => (await h(new Request("http://x/", { headers }), undefined)).status;
+const h = guard<undefined>(async () => new Response("ok"));
+const status = async (headers: Record<string, string>) => (await h(new Request("http://x/", { headers }), undefined)).status;
+const env = async (vars: Record<string, string>, job: () => Promise<void>) => {
+  Object.assign(process.env, vars);
+  try { await job(); } finally { for (const k in vars) delete process.env[k]; }
+};
+test("without a passphrase, only this computer gets in", async () => {
   assert.equal(await status({ host: "localhost:4747", "sec-fetch-site": "same-origin" }), 200);
-  assert.equal(await status({ host: "evil.com:4747" }), 403);
+  assert.equal(await status({ host: "evil.com:4747" }), 401);
   assert.equal(await status({ host: "localhost:4747", "sec-fetch-site": "cross-site" }), 403);
+  await env({ VERCEL: "1" }, async () => assert.equal(await status({ host: "localhost" }), 401));
+});
+test("online, only the right passphrase gets in", async () => {
+  await env({ VERCEL: "1", READER_PASSPHRASE: "correct horse battery" }, async () => {
+    assert.equal(await status({ host: "app.test" }), 401);
+    assert.equal(await status({ host: "localhost", cookie: "reader_session=wrong" }), 401);
+    assert.ok("error" in signIn("wrong") && "error" in signIn(undefined));
+    const ok = signIn("correct horse battery");
+    assert.ok("cookie" in ok && /HttpOnly; SameSite=Lax/.test(ok.cookie) && /Secure/.test(ok.cookie));
+    assert.equal(await status({ host: "app.test", cookie: ok.cookie.split(";")[0] }), 200);
+    assert.equal(await status({ host: "app.test", cookie: ok.cookie.split(";")[0], "sec-fetch-site": "cross-site" }), 403);
+  });
+  await env({ READER_PASSPHRASE: "short" }, async () => { assert.ok("error" in signIn("short")); assert.equal(await status({ host: "localhost" }), 401); });
 });

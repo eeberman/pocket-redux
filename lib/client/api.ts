@@ -6,7 +6,11 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
   try {
     res = await fetch(`/api/${path}`, json === undefined ? rest : { ...rest, body: JSON.stringify(json), headers: { "content-type": "application/json" } });
   } catch {
-    throw new Error("The app could not reach its server. Is it still running?");
+    throw new Error("The app could not reach its server. Check your connection.");
+  }
+  if (res.status === 401 && path !== "login") {
+    location.assign("/login");
+    throw new Error("Sign in first.");
   }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? "The app had a problem. Try again.");

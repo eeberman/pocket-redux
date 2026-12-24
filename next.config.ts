@@ -20,7 +20,7 @@ const csp = [
 ].join("; ");
 
 const config: NextConfig = {
-  serverExternalPackages: ["@electric-sql/pglite", "linkedom", "@mozilla/readability"],
+  serverExternalPackages: ["@electric-sql/pglite", "pg", "linkedom", "@mozilla/readability"],
   devIndicators: false,
   poweredByHeader: false,
   async headers() {

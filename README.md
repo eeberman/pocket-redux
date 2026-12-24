@@ -1,10 +1,21 @@
 # Pocket Redux
 
-A quiet room to read in, on your own computer. `DESIGN.md` explains what it is for and why it works this way.
+A quiet room to read in. `DESIGN.md` explains what it is for and why it works this way.
 
-This is the first version. It runs on one computer. The phone comes later.
+It runs in two ways: online behind a passphrase, or on one computer with no sign-in.
 
-## Start it
+## Put it online
+
+The app needs a Vercel project that is connected to this repository, and two settings in that project:
+
+| Setting | Where it comes from |
+|---|---|
+| `DATABASE_URL` | Storage tab, create a Neon Postgres database, and connect it to the project |
+| `READER_PASSPHRASE` | You choose it: 12 characters or more. Settings, Environment Variables |
+
+Deploy again after you change a setting. A new passphrase signs out every device.
+
+## Run it on one computer
 
 You need [Node.js](https://nodejs.org) 22.18 or later, and Chrome or Edge.
 
@@ -38,7 +49,8 @@ copy the text and paste it there.
 
 ## Your library
 
-Everything is in the `data` folder. Copy that folder while the app is stopped to make a backup.
+Online, everything is in the Postgres database. On one computer, everything is in the `data` folder:
+copy that folder while the app is stopped to make a backup.
 Pictures in web articles still load from their website, so they need a connection.
 
 ## Checks

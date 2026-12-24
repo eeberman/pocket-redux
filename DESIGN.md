@@ -1,6 +1,6 @@
 # Pocket Redux: product design
 
-Status: first version built for one computer. Items marked *(assumed)* were proposed and not yet confirmed.
+Status: first version built. Items marked *(assumed)* were proposed and not yet confirmed.
 
 ## Goal
 
@@ -63,5 +63,6 @@ Paywall workarounds, highlighting, folders, tags, copy-locked (DRM) ebooks, more
 - The app cannot silence notifications. The computer's Focus or Do Not Disturb setting does that.
 - It is not yet known how well the app can hold Alt-Tab or Cmd-Tab, or cover a second screen,
   on the work computer. This needs a test there.
-- The phone needs a copy of the app that is hosted online behind a passphrase.
+- The work computer does not allow installations, so the app is a website behind a passphrase.
+- Sending a link from the phone's share menu is not built yet.
 - PDF text can look small on a laptop, because PDF pages keep their original layout.

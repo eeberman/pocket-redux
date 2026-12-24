@@ -1,6 +1,9 @@
 import { guard } from "../../../lib/auth.ts";
 import { saveLink } from "../../../lib/items.ts";
 
+// A slow site can take up to 25 seconds to answer.
+export const maxDuration = 60;
+
 export const POST = guard(async (req) => {
   const body = await req.json().catch(() => ({}));
   const saved = typeof body.url === "string" ? await saveLink(body.url) : null;
