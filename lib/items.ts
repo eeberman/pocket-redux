@@ -117,6 +117,7 @@ async function illustrate(id: string, url: string, source: string, plain: Omit<E
   try {
     const page = await render(url, source);
     const { html, ...meta } = extract(page.html, page.url);
+    console.log(`Pictures: ${page.html.match(/<img/g)?.length ?? 0} on the page, ${html?.match(/<img/g)?.length ?? 0} kept`);
     // Some pages cover or remove their text once they run. Then the plain version is the better one.
     if (!html || meta.words < (plain?.words ?? 0) * 0.7) { console.warn(`Kept the plain version of ${new URL(url).hostname}`); return await updateItem(id, { collecting: null }); }
     const used = Object.fromEntries([...page.stills].filter(([n]) => html.includes(`"reader:${n}"`)).map(([n, bytes]) => [String(n), bytes]));

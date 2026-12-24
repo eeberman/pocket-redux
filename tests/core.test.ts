@@ -119,3 +119,11 @@ test("a page without a title gets a readable name", () => {
   assert.equal(nameOf("https://www.nytimes.com/interactive/2026/12/14/opinion/ai-college-education.html?x=1"), "Ai college education");
   assert.equal(nameOf("https://a.com/p"), "a.com/p");
 });
+
+test("a side box with only a photo is a figure, and other side boxes are not", () => {
+  const p = `<p>${"A long paragraph, with commas, for readers. ".repeat(15)}</p>`;
+  const { html } = extract(`<html><body><article>${p}<aside class="inline-photo"><img src="/stone.jpg"><span>The stones. Photo by A. Person</span></aside>${p}
+    <aside class="related"><h3>More stories</h3><a href="/x"><img src="/teaser.jpg"></a></aside>${p}</article></body></html>`, "https://a.com/z");
+  assert.match(html!, /stone\.jpg[^]*The stones/);
+  assert.doesNotMatch(html!, /teaser/);
+});

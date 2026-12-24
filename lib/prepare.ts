@@ -96,6 +96,16 @@ export function prepare(document: Document): void {
     if (what) v.replaceWith(make("p", mark(what)));
   }
 
+  // News sites put photos in side boxes. A box with only a photo and its caption is a figure.
+  for (const side of root.querySelectorAll("aside")) {
+    const imgs = [...side.querySelectorAll("img[src]")], words = clean(side.textContent);
+    if (!imgs.length || words.length > 500 || side.querySelector("a[href] img,ul,ol,form,h1,h2,h3") || side.closest("nav,footer")) continue;
+    const figure = make("figure");
+    figure.append(...imgs);
+    if (words) figure.append(make("figcaption", words));
+    side.replaceWith(figure);
+  }
+
   // A row of pictures without words looks like an advert to the extractor. One figure holds them together.
   const groups = new Set<Element>();
   for (const img of root.querySelectorAll("img")) {
