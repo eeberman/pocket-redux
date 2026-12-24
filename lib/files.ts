@@ -48,7 +48,6 @@ export class BlobFiles implements Files {
     const found = await get(path, { access: "private", useCache: false });
     if (!found?.stream) return null;
     // A compressed answer has a "weak" tag, W/"…". Conditional writes only match the strong form.
-    if (found.blob.etag.startsWith("W/")) console.warn(`Weak tag on ${path}`);
     const tag = found.blob.etag.replace(/^W\//, "");
     return { bytes: new Uint8Array(await new Response(found.stream).arrayBuffer()), tag };
   }
