@@ -127,3 +127,9 @@ test("a side box with only a photo is a figure, and other side boxes are not", (
   assert.match(html!, /stone\.jpg[^]*The stones/);
   assert.doesNotMatch(html!, /teaser/);
 });
+
+test("photos are found behind an empty advertisement, with the address on a source", () => {
+  const p = `<p>${"A long paragraph, with commas, for readers. ".repeat(15)}</p>`;
+  const { html } = extract(`<html><body><article class="ad"></article><article>${p}<aside class="inline"><figure><picture><source data-srcset="/s.jpg?w=570, /s.jpg?w=1140 2x"><img class="lazyload"></picture><figcaption>The quarry</figcaption></figure></aside>${p}</article></body></html>`, "https://a.com/z");
+  assert.match(html!, /https:\/\/a\.com\/s\.jpg\?w=570[^]*The quarry/);
+});

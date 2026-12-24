@@ -2,6 +2,8 @@
  * The safety net for pictures. The extractor judges boxes by their names, and it will always meet a name that it
  * misjudges. So the app remembers every figure and the text around it, and puts back what went missing.
  */
+import { mainPart } from "./prepare.ts";
+
 type Figure = { html: string; src: string; before: string[]; after: string[]; caption: boolean };
 
 const BLOCKS = "p,h1,h2,h3,h4,h5,li,blockquote,pre,td,dd";
@@ -9,7 +11,7 @@ const key = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[
 const OUTSIDE = "nav,footer,aside,header nav,button,form,a,[role=navigation]";
 
 export function collectFigures(document: Document): Figure[] {
-  const root = document.querySelector("main,article") ?? document.body;
+  const root = mainPart(document);
   if (!root) return [];
   const flow = [...root.querySelectorAll(`figure,img,${BLOCKS}`)];
   const texts = flow.map((el) => (el.matches(BLOCKS) && !el.closest("figure,nav,footer,aside") ? key(el.textContent) : ""));

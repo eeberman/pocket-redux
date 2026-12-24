@@ -1,7 +1,7 @@
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import { collectFigures, restoreFigures } from "./figures.ts";
-import { addNotes, collectNotes, cutOffNote, prepare, showNotes } from "./prepare.ts";
+import { addNotes, collectNotes, cutOffNote, mainPart, prepare, showNotes } from "./prepare.ts";
 import { countWords, type FileLink } from "./types.ts";
 
 export type Extracted = {
@@ -51,7 +51,7 @@ function findFiles(document: Document): FileLink[] {
 
 /** The plain content of a page that is not one long article. */
 function pageText(document: Document): { html: string; words: number } | null {
-  const main = (document.querySelector("main") ?? document.querySelector("article") ?? document.body)?.cloneNode(true) as Element | undefined;
+  const main = mainPart(document)?.cloneNode(true) as Element | undefined;
   if (!main) return null;
   main.querySelectorAll("script,style,noscript,template,nav,footer,form,button,iframe,svg").forEach((e) => e.remove());
   return { html: main.innerHTML, words: countWords(main.textContent ?? "") };
@@ -78,6 +78,12 @@ export function extract(source: string, address: string): Extracted {
     // Many sites keep the real picture address in a data attribute until you scroll.
     const lazy = img.getAttribute("data-src") ?? img.getAttribute("data-original") ?? img.getAttribute("data-lazy-src");
     if (lazy) img.setAttribute("src", lazy);
+    else if (!img.getAttribute("src")) {
+      // Some pictures name their address only in a list of sizes, on themselves or on a <source> beside them.
+      const lists = [img, ...(img.closest("picture")?.querySelectorAll("source") ?? [])].map((e) => e.getAttribute("srcset") ?? e.getAttribute("data-srcset"));
+      const first = lists.find((l) => l?.trim())?.trim().split(/\s+/)[0].replace(/,$/, "");
+      if (first) img.setAttribute("src", first);
+    }
     absolute(img, "src");
     // Relative srcset entries would break. The plain src is enough.
     img.removeAttribute("srcset");

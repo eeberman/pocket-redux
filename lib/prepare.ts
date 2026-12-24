@@ -6,6 +6,14 @@
  * that content in a form it keeps. What the reader cannot show gets a mark, so nothing goes missing silently.
  */
 
+/** The part of the page that holds the story. An advertisement can be an "article" too, so the longest one counts. */
+export function mainPart(document: Document): Element | null {
+  const main = document.querySelector("main");
+  if (main?.textContent?.trim()) return main;
+  const size = (e: Element) => e.textContent?.length ?? 0;
+  return [...document.querySelectorAll("article")].sort((a, b) => size(b) - size(a))[0] ?? document.body;
+}
+
 const clean = (s: string | null | undefined) => s?.replace(/\s+/g, " ").trim() ?? "";
 const parts = (el: Element) => el.querySelectorAll("*").length;
 /** An icon has a few shapes. A chart has many. */
@@ -24,7 +32,7 @@ export const showNotes = (html: string) =>
   html.replace(/<p[^>]*>\s*\[\[reader:(\w+)\]\]\s*<\/p>|\[\[reader:(\w+)\]\]/g, (_, a, b) => `<aside>${NOTES[(a ?? b) as Lost]}</aside>`);
 
 export function prepare(document: Document): void {
-  const root = document.querySelector("main,article") ?? document.body;
+  const root = mainPart(document);
   if (!root) return;
   const make = (tag: string, text = "") => { const el = document.createElement(tag); el.textContent = text; return el; };
 
