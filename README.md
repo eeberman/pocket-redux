@@ -6,14 +6,12 @@ It runs in two ways: online behind a passphrase, or on one computer with no sign
 
 ## Put it online
 
-The app needs a Vercel project that is connected to this repository, and two settings in that project:
+The app needs a Vercel project that is connected to this repository, with two things in it:
 
-| Setting | Where it comes from |
-|---|---|
-| `DATABASE_URL` | Storage tab, create a Neon Postgres database, and connect it to the project |
-| `READER_PASSPHRASE` | You choose it: 12 characters or more. Settings, Environment Variables |
+- a **private** Blob store, connected to the project (Storage tab)
+- the environment variable `READER_PASSPHRASE`: 12 characters or more
 
-Deploy again after you change a setting. A new passphrase signs out every device.
+Deploy again after you change either one. A new passphrase signs out every device.
 
 ## Run it on one computer
 
@@ -49,8 +47,9 @@ copy the text and paste it there.
 
 ## Your library
 
-Online, everything is in the Postgres database. On one computer, everything is in the `data` folder:
-copy that folder while the app is stopped to make a backup.
+Online, everything is in the private Blob store. On one computer, the same files are in the `data` folder:
+copy that folder to make a backup.
+Your place saves on the device at every page turn. It goes online every few minutes and when you leave.
 Pictures in web articles still load from their website, so they need a connection.
 
 ## Checks

@@ -7,7 +7,7 @@ export const POST = guard(async (req) => {
   const b = await req.json().catch(() => ({}));
   if (!["article", "epub", "pdf"].includes(b.kind) || typeof b.title !== "string")
     return Response.json({ error: "The item is not valid." }, { status: 400 });
-  const { kind, title, author, site, lang, excerpt, words, pages, html } = b;
-  const id = await createItem({ kind, title: title.slice(0, 300) || "Untitled", author, site, lang, excerpt, words, pages, html, status: kind === "article" ? "ready" : "uploading" });
+  const { kind, title, author, site, lang, excerpt, words, pages, parts, html } = b;
+  const id = await createItem({ kind, title: title.slice(0, 300) || "Untitled", author, site, lang, excerpt, words, pages, parts, html, status: kind === "article" ? "ready" : "uploading" });
   return Response.json({ id });
 });

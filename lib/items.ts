@@ -1,56 +1,73 @@
 import { randomUUID } from "node:crypto";
-import { query } from "./db.ts";
 import { extract } from "./extract.ts";
 import { fetchPage } from "./fetch-page.ts";
-import type { Item, ItemWithText, Slip } from "./types.ts";
+import { files } from "./files.ts";
+import { Library } from "./library.ts";
+import { CHUNK, type Item, type ItemWithText, type Slip } from "./types.ts";
 import { cleanUrl } from "./url.ts";
 
-// Files travel in parts, so that no request is too large for the server or for a later hosted copy.
-export const CHUNK = 3 * 1024 * 1024;
+const library = new Library(files);
+const now = () => new Date().toISOString();
 
-const COLUMNS = "id, kind, status, url, title, author, site, excerpt, lang, words, pages, error, position, progress, kept, added_at, opened_at, finished_at, dropped_at";
-const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
-
-function toItem(r: Record<string, any>): Item {
-  const { added_at, opened_at, finished_at, dropped_at, html: _html, ...rest } = r;
-  return { ...rest, addedAt: iso(added_at)!, openedAt: iso(opened_at), finishedAt: iso(finished_at), droppedAt: iso(dropped_at) } as Item;
-}
+export const isId = (id: unknown): id is string => typeof id === "string" && /^[0-9a-f-]{36}$/.test(id);
+const textPath = (id: string) => `items/${id}/text.html`;
+const partPath = (id: string, n: number) => `items/${id}/${n}`;
+const paths = (i: Item) => [textPath(i.id), ...Array.from({ length: i.parts }, (_, n) => partPath(i.id, n))];
+const putText = (id: string, html: string) => files.write(textPath(id), new TextEncoder().encode(html));
 
 export async function listItems(): Promise<Item[]> {
-  return (await query(`select ${COLUMNS} from items where status <> 'uploading' order by added_at desc`)).map(toItem);
+  return (await library.read()).items.filter((i) => i.status !== "uploading").sort((a, b) => b.addedAt.localeCompare(a.addedAt));
 }
+const find = async (id: string) => (await library.read()).items.find((i) => i.id === id) ?? null;
 export async function getItem(id: string): Promise<ItemWithText | null> {
-  const [r] = await query(`select ${COLUMNS}, html from items where id = $1`, [id]);
-  return r ? { ...toItem(r), html: r.html } : null;
-}
-export const deleteItem = (id: string) => query("delete from items where id = $1", [id]);
-
-const FIELDS: Record<string, string> = {
-  kind: "kind", status: "status", title: "title", author: "author", site: "site", excerpt: "excerpt", lang: "lang",
-  words: "words", pages: "pages", error: "error", html: "html", position: "position", progress: "progress",
-  openedAt: "opened_at", finishedAt: "finished_at", droppedAt: "dropped_at", kept: "kept",
-};
-export async function updateItem(id: string, changes: Record<string, unknown>): Promise<void> {
-  const keys = Object.keys(changes).filter((k) => k in FIELDS && changes[k] !== undefined);
-  if (!keys.length) return;
-  const values = keys.map((k) => (k === "position" && changes[k] ? JSON.stringify(changes[k]) : changes[k]));
-  await query(`update items set ${keys.map((k, i) => `${FIELDS[k]} = $${i + 2}`).join(", ")} where id = $1`, [id, ...values]);
+  const item = await find(id);
+  if (!item) return null;
+  const text = item.kind === "article" && item.status === "ready" ? await files.read(textPath(id)) : null;
+  return { ...item, html: text && new TextDecoder().decode(text.bytes) };
 }
 
-export async function createItem(input: Partial<ItemWithText> & Pick<Item, "kind" | "status" | "title">): Promise<string> {
-  const id = randomUUID();
-  await query("insert into items (id, kind, status, title) values ($1, $2, $3, $4)", [id, input.kind, input.status, input.title]);
-  const { kind: _k, status: _s, title: _t, ...rest } = input;
-  await updateItem(id, rest);
-  return id;
+const FIELDS = ["kind", "status", "title", "author", "site", "excerpt", "lang", "words", "pages", "parts", "error",
+  "position", "progress", "kept", "openedAt", "finishedAt", "droppedAt"] as const;
+type Changes = Partial<ItemWithText>;
+function apply(item: Item, changes: Changes) {
+  for (const f of FIELDS) if (changes[f] !== undefined) Object.assign(item, { [f]: changes[f] });
+}
+export async function updateItem(id: string, changes: Changes): Promise<void> {
+  if (typeof changes.html === "string") await putText(id, changes.html);
+  await library.change(({ items }) => { const i = items.find((x) => x.id === id); if (i) apply(i, changes); });
 }
 
-export const putChunk = (id: string, idx: number, bytes: Uint8Array) =>
-  query("insert into file_chunks (item_id, idx, bytes) values ($1, $2, $3) on conflict (item_id, idx) do update set bytes = excluded.bytes",
-    [id, idx, Buffer.from(bytes)]);
-export async function getChunk(id: string, idx: number): Promise<Uint8Array | null> {
-  return (await query("select bytes from file_chunks where item_id = $1 and idx = $2", [id, idx]))[0]?.bytes ?? null;
+const blank = (kind: Item["kind"], status: Item["status"], title: string): Item => ({
+  id: randomUUID(), kind, status, url: null, title, author: null, site: null, excerpt: null, lang: null, words: 0, pages: 0, parts: 0,
+  error: null, position: null, progress: 0, kept: null, addedAt: now(), openedAt: null, finishedAt: null, droppedAt: null,
+});
+export async function createItem(input: Changes & Pick<Item, "kind" | "status" | "title">): Promise<string> {
+  const item = blank(input.kind, input.status, input.title);
+  apply(item, input);
+  if (typeof input.html === "string") await putText(item.id, input.html);
+  await library.change(({ items }) => { items.push(item); });
+  return item.id;
 }
+export async function deleteItem(id: string): Promise<void> {
+  // The list goes first: a failure after it leaves a stray file, not a broken entry.
+  const gone = await library.change(({ items }) => {
+    const at = items.findIndex((i) => i.id === id);
+    return at < 0 ? null : items.splice(at, 1)[0];
+  });
+  if (gone) await files.remove(paths(gone));
+}
+
+export const putChunk = (id: string, n: number, bytes: Uint8Array) => files.write(partPath(id, n), bytes);
+export const getChunk = async (id: string, n: number) => (await files.read(partPath(id, n)))?.bytes ?? null;
+
+export async function listSlips(): Promise<Slip[]> {
+  const { items, slips } = await library.read();
+  return slips.map(({ itemId, ...s }) => ({ ...s, title: items.find((i) => i.id === itemId)?.title ?? null })).reverse();
+}
+export const addSlip = (itemId: string, text: string) =>
+  library.change(({ slips }) => { slips.push({ id: randomUUID(), itemId, text, createdAt: now() }); });
+export const deleteSlip = (id: string) =>
+  library.change((index) => { index.slips = index.slips.filter((s) => s.id !== id); });
 
 export type SaveResult = { item: Item; already: boolean };
 
@@ -58,17 +75,16 @@ export type SaveResult = { item: Item; already: boolean };
 export async function saveLink(input: string): Promise<SaveResult | null> {
   const url = cleanUrl(input);
   if (!url) return null;
-  // Insert first: the link is safe even if the site is slow or the request dies.
-  const fresh = await query(
-    `insert into items (id, kind, status, url, title, site, error) values ($1, 'article', 'failed', $2, $2, $3, 'The text was not collected.')
-     on conflict (url) do nothing returning id`,
-    [randomUUID(), url, new URL(url).hostname.replace(/^www\./, "")]);
-  const id = fresh[0]?.id ?? (await query("update items set added_at = now() where url = $1 returning id", [url]))[0].id;
-  const before = (await getItem(id))!;
-  if (!fresh.length && before.status === "ready") return { item: before, already: true };
-  await collect(id, url);
-  const { html: _html, ...item } = (await getItem(id))!;
-  return { item, already: false };
+  // The link goes in first: it is safe even if the site is slow or the request dies.
+  const { id, already } = await library.change(({ items }) => {
+    const known = items.find((i) => i.url === url);
+    if (known) { known.addedAt = now(); return { id: known.id, already: known.status === "ready" }; }
+    const item = { ...blank("article", "failed", url), url, site: new URL(url).hostname.replace(/^www\./, ""), error: "The text was not collected." };
+    items.push(item);
+    return { id: item.id, already: false };
+  });
+  if (!already) await collect(id, url);
+  return { item: (await find(id))!, already };
 }
 
 async function collect(id: string, url: string) {
@@ -81,11 +97,11 @@ async function collect(id: string, url: string) {
         : { ...meta, status: "failed", error: "The page did not give its text. It can need a sign-in." });
       return;
     }
-    await query("delete from file_chunks where item_id = $1", [id]);
-    for (let i = 0; i * CHUNK < page.bytes.length; i++) await putChunk(id, i, page.bytes.subarray(i * CHUNK, (i + 1) * CHUNK));
+    const parts = Math.ceil(page.bytes.length / CHUNK);
+    for (let n = 0; n < parts; n++) await putChunk(id, n, page.bytes.subarray(n * CHUNK, (n + 1) * CHUNK));
     const name = decodeURIComponent(new URL(page.url).pathname.split("/").pop() || url).replace(/\.(pdf|epub)$/i, "");
     // The reader fills in the page or word count on the first open.
-    await updateItem(id, { kind: page.type, title: name, status: "ready", error: null });
+    await updateItem(id, { kind: page.type, title: name, parts, status: "ready", error: null });
   } catch (e) {
     const timeout = e instanceof Error && e.name === "TimeoutError";
     const network = e instanceof TypeError;
@@ -95,11 +111,3 @@ async function collect(id: string, url: string) {
     });
   }
 }
-
-export async function listSlips(): Promise<Slip[]> {
-  const rows = await query("select s.id, s.text, s.created_at, i.title from slips s left join items i on i.id = s.item_id order by s.created_at desc");
-  return rows.map((r) => ({ id: r.id, text: r.text, title: r.title, createdAt: iso(r.created_at)! }));
-}
-export const addSlip = (itemId: string, text: string) =>
-  query("insert into slips (id, item_id, text) values ($1, $2, $3)", [randomUUID(), itemId, text]);
-export const deleteSlip = (id: string) => query("delete from slips where id = $1", [id]);

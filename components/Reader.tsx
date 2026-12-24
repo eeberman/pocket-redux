@@ -6,6 +6,7 @@ import { enter } from "../lib/client/fullscreen.ts";
 import { cleanHtml, textOf } from "../lib/client/html.ts";
 import { describe } from "../lib/client/ingest.ts";
 import { FlowSource, Pager, PdfSource, type Source, type View } from "../lib/client/pager.ts";
+import { PlaceKeeper } from "../lib/client/place.ts";
 import { openPdf } from "../lib/client/pdf.ts";
 import { HOLD_MS, SIZES, type Light, type Prefs } from "../lib/client/prefs.ts";
 import type { ItemWithText } from "../lib/types.ts";
@@ -65,13 +66,8 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
 
   // Open the piece.
   useEffect(() => {
-    let gone = false, timer = 0, pending: View | null = null;
-    const store = (keepalive = false) => {
-      clearTimeout(timer);
-      if (pending) api.patch(id, { position: pending.position, progress: pending.progress }, keepalive).catch(() => {});
-      pending = null;
-    };
-    const flush = () => store(true);
+    let gone = false;
+    const place = new PlaceKeeper(id);
     (async () => {
       try {
         const item = await api.load(id);
@@ -82,19 +78,17 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
         setChapters(book.sections.map((b, s) => ({ s, title: b.title })).filter((c) => c.title));
         const bulk = Math.max(5, Math.min(26, (item.words || item.pages * 400) / 2500 + 4));
         let first = true;
-        pager.current = new Pager(host.current!, book.source, item.finishedAt ? null : item.position, { size: latest.current.prefs.size, two: true }, bulk, (v) => {
+        pager.current = new Pager(host.current!, book.source, place.start(item), { size: latest.current.prefs.size, two: true }, bulk, (v) => {
           setView(v);
-          if (first) { first = false; return; }
-          pending = v;
-          clearTimeout(timer);
-          timer = window.setTimeout(store, 600);
+          if (first) first = false;
+          else place.set(v.position, v.progress);
         }, () => latest.current.onEnd());
         // Reading a finished or dropped piece again makes it the current piece.
         api.patch(id, { openedAt: new Date().toISOString(), finishedAt: null, droppedAt: null }).catch(() => {});
       } catch (e) { if (!gone) setError((e as Error).message); }
     })();
-    addEventListener("pagehide", flush);
-    return () => { gone = true; flush(); removeEventListener("pagehide", flush); pager.current?.dispose(); pager.current = null; };
+    addEventListener("pagehide", place.sync);
+    return () => { gone = true; place.sync(); removeEventListener("pagehide", place.sync); pager.current?.dispose(); pager.current = null; };
   }, [id]);
 
   useEffect(() => { pager.current?.set({ size: prefs.size, two: true }); }, [prefs.size]);

@@ -1,4 +1,4 @@
-import type { Item, ItemWithText, Slip } from "../types.ts";
+import { CHUNK, type Item, type ItemWithText, type Slip } from "../types.ts";
 
 export async function api<T = unknown>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {};
@@ -25,7 +25,6 @@ export const slips = () => api<Slip[]>("slips");
 export const addSlip = (itemId: string, text: string) => api("slips", { method: "POST", json: { itemId, text } });
 export const removeSlip = (id: string) => api(`slips?id=${id}`, { method: "DELETE" });
 
-const CHUNK = 3 * 1024 * 1024;
 export async function upload(id: string, bytes: Uint8Array): Promise<void> {
   for (let i = 0; i * CHUNK < bytes.length; i++)
     await api(`items/${id}/file?chunk=${i}`, { method: "PUT", body: bytes.slice(i * CHUNK, (i + 1) * CHUNK) });

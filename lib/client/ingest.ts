@@ -1,4 +1,4 @@
-import { countWords, type Item } from "../types.ts";
+import { CHUNK, countWords, type Item } from "../types.ts";
 import { api, patch, remove, upload } from "./api.ts";
 import { openEpub } from "./epub.ts";
 import { cleanHtml, plainToHtml, textOf } from "./html.ts";
@@ -16,7 +16,7 @@ export async function addFile(file: File): Promise<string> {
   if (ext === "pdf" || ext === "epub") {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const item = await describe(ext, bytes, name);
-    const id = await create(item);
+    const id = await create({ ...item, parts: Math.ceil(bytes.length / CHUNK) });
     try {
       await upload(id, bytes);
       await patch(id, { status: "ready" });

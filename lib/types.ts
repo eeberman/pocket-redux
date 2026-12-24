@@ -22,6 +22,8 @@ export type Item = {
   lang: string | null;
   words: number;
   pages: number;
+  /** How many parts the stored file has. An article has none. */
+  parts: number;
   error: string | null;
   position: Position | null;
   progress: number;
@@ -34,6 +36,9 @@ export type Item = {
 };
 export type Slip = { id: string; text: string; title: string | null; createdAt: string };
 export type ItemWithText = Item & { html: string | null };
+
+/** Files travel and rest in parts, because the hosting platform refuses requests over about 4.5 MB. */
+export const CHUNK = 3 * 1024 * 1024;
 
 export const WORDS_PER_MINUTE = 230;
 const WORDS_PER_PDF_PAGE = 400;
