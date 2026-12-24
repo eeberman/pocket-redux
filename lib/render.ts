@@ -70,7 +70,9 @@ async function run(address: string, source?: string): Promise<Rendered> {
     const units = await page.evaluate(markVisuals);
     const stills = new Map<number, Uint8Array>();
     await freeze(true);
-    for (const { n } of units.slice(0, MOST_STILLS)) {
+    // A slow server misses some at first. Those go to the end of the line and get more time.
+    const line = units.slice(0, MOST_STILLS).map(({ n }) => ({ n, wait: 7_000 }));
+    for (const { n, wait } of line) {
       if (left() < 15_000) break;
       try {
         const box = page.locator(`[data-reader-shot="${n}"]`);
@@ -81,16 +83,19 @@ async function run(address: string, source?: string): Promise<Rendered> {
         // An embed that did not load shows an error page.
         const frame = await (await box.elementHandle())?.contentFrame();
         if (frame && (broken.has(frame) || frame.url().startsWith("chrome-error:"))) continue;
-        const shot = () => box.screenshot({ type: "jpeg", quality: 84, timeout: 10_000 });
+        const shot = () => box.screenshot({ type: "jpeg", quality: 84, timeout: Math.min(wait, left()) });
         const { width, height } = (await box.boundingBox()) ?? (await page.waitForTimeout(1_500), await box.boundingBox())!;
         const blank = (b: Buffer) => b.length < width * height * 2.25 * BLANK;
         let picture = await shot();
         if (blank(picture)) { await run(1_500); picture = await shot(); }
         if (!blank(picture)) stills.set(n, new Uint8Array(picture));
-      } catch (e) { console.warn(`Still ${n} failed: ${(e as Error).message.split("\n")[0]}`); }
+      } catch (e) {
+        if (wait < 10_000) line.push({ n, wait: 30_000 });
+        else console.warn(`Still ${n} failed: ${(e as Error).message.split("\n")[0]}`);
+      }
     }
     const html = await page.evaluate(placeStills, { units, taken: [...stills.keys()] });
-    console.log(`Rendered ${new URL(address).hostname}: ${stills.size} of ${units.length} visuals, ${Math.round((TIME - left()) / 1000)} s`);
+    console.log(`Rendered ${new URL(address).hostname}: ${stills.size} of ${units.length} visuals, ${line.length - Math.min(units.length, MOST_STILLS)} second tries, ${Math.round((TIME - left()) / 1000)} s`);
     return { html, url: page.url(), stills };
   } finally {
     await browser?.close().catch(() => {});
