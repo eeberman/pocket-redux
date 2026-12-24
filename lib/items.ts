@@ -2,18 +2,18 @@ import { randomUUID } from "node:crypto";
 import { query } from "./db.ts";
 import { extract } from "./extract.ts";
 import { fetchPage } from "./fetch-page.ts";
-import type { Item, ItemWithText } from "./types.ts";
+import type { Item, ItemWithText, Slip } from "./types.ts";
 import { cleanUrl } from "./url.ts";
 
-// Hosting platforms refuse request and response bodies over about 4.5 MB.
+// Files travel in parts, so that no request is too large for the server or for a later hosted copy.
 export const CHUNK = 3 * 1024 * 1024;
 
-const COLUMNS = "id, kind, status, url, title, author, site, excerpt, lang, words, pages, error, position, progress, added_at, opened_at, finished_at";
+const COLUMNS = "id, kind, status, url, title, author, site, excerpt, lang, words, pages, error, position, progress, kept, added_at, opened_at, finished_at, dropped_at";
 const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
 
 function toItem(r: Record<string, any>): Item {
-  const { added_at, opened_at, finished_at, html: _html, ...rest } = r;
-  return { ...rest, addedAt: iso(added_at)!, openedAt: iso(opened_at), finishedAt: iso(finished_at) } as Item;
+  const { added_at, opened_at, finished_at, dropped_at, html: _html, ...rest } = r;
+  return { ...rest, addedAt: iso(added_at)!, openedAt: iso(opened_at), finishedAt: iso(finished_at), droppedAt: iso(dropped_at) } as Item;
 }
 
 export async function listItems(): Promise<Item[]> {
@@ -28,7 +28,7 @@ export const deleteItem = (id: string) => query("delete from items where id = $1
 const FIELDS: Record<string, string> = {
   kind: "kind", status: "status", title: "title", author: "author", site: "site", excerpt: "excerpt", lang: "lang",
   words: "words", pages: "pages", error: "error", html: "html", position: "position", progress: "progress",
-  openedAt: "opened_at", finishedAt: "finished_at",
+  openedAt: "opened_at", finishedAt: "finished_at", droppedAt: "dropped_at", kept: "kept",
 };
 export async function updateItem(id: string, changes: Record<string, unknown>): Promise<void> {
   const keys = Object.keys(changes).filter((k) => k in FIELDS && changes[k] !== undefined);
@@ -95,3 +95,11 @@ async function collect(id: string, url: string) {
     });
   }
 }
+
+export async function listSlips(): Promise<Slip[]> {
+  const rows = await query("select s.id, s.text, s.created_at, i.title from slips s left join items i on i.id = s.item_id order by s.created_at desc");
+  return rows.map((r) => ({ id: r.id, text: r.text, title: r.title, createdAt: iso(r.created_at)! }));
+}
+export const addSlip = (itemId: string, text: string) =>
+  query("insert into slips (id, item_id, text) values ($1, $2, $3)", [randomUUID(), itemId, text]);
+export const deleteSlip = (id: string) => query("delete from slips where id = $1", [id]);

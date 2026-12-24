@@ -1,6 +1,6 @@
 # Pocket Redux: product design
 
-Status: agreed in conversation, not built. Items marked *(assumed)* were proposed and not yet confirmed.
+Status: first version built for one computer. Items marked *(assumed)* were proposed and not yet confirmed.
 
 ## Goal
 

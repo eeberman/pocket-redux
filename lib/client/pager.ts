@@ -109,7 +109,6 @@ export class FlowSource implements Source {
   print(sheet: HTMLElement, s: number, p: number) {
     const flow = this.fill(sheet, s);
     flow.style.transform = `translateX(${-p * this.step()}px)`;
-    sheet.dataset.folio = this.count(s) > 1 ? String(p + 1) : "";
   }
   private pageAtX(x: number, s: number) {
     const left = this.ruler.firstElementChild!.getBoundingClientRect().left;
@@ -204,7 +203,6 @@ export class PdfSource implements Source {
     sheet.style.width = `${this.g.width}px`;
     sheet.style.height = `${this.g.height}px`;
     sheet.dataset.section = `pdf${p}`;
-    sheet.dataset.folio = "";
     const show = (from: HTMLCanvasElement) => {
       // One canvas cannot be in two places, and a turning page is on two sheets.
       const copy = document.createElement("canvas");
@@ -291,7 +289,7 @@ export class Pager {
     const blank = p >= this.source.count(s);
     sheet.classList.toggle("blank", blank);
     if (!blank) this.source.print(sheet, s, p);
-    else { sheet.style.width = `${this.g.width}px`; sheet.style.height = `${this.g.height}px`; sheet.dataset.folio = ""; }
+    else { sheet.style.width = `${this.g.width}px`; sheet.style.height = `${this.g.height}px`; }
   }
   private show() {
     if (this.g.two) this.print(this.left, this.at);

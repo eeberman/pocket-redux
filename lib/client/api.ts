@@ -1,4 +1,4 @@
-import type { Item, ItemWithText } from "../types.ts";
+import type { Item, ItemWithText, Slip } from "../types.ts";
 
 export async function api<T = unknown>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {};
@@ -6,11 +6,10 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
   try {
     res = await fetch(`/api/${path}`, json === undefined ? rest : { ...rest, body: JSON.stringify(json), headers: { "content-type": "application/json" } });
   } catch {
-    throw new Error("The app could not reach its server. Check the connection.");
+    throw new Error("The app could not reach its server. Is it still running?");
   }
-  if (res.status === 401 && path !== "login") location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? "The server had a problem. Try again.");
+  if (!res.ok) throw new Error(body.error ?? "The app had a problem. Try again.");
   return body as T;
 }
 export const list = () => api<Item[]>("items");
@@ -18,6 +17,9 @@ export const load = (id: string) => api<ItemWithText>(`items/${id}`);
 export const patch = (id: string, json: object, keepalive = false) => api(`items/${id}`, { method: "PATCH", json, keepalive });
 export const remove = (id: string) => api(`items/${id}`, { method: "DELETE" });
 export const save = (url: string) => api<{ item: Item; already: boolean }>("save", { method: "POST", json: { url } });
+export const slips = () => api<Slip[]>("slips");
+export const addSlip = (itemId: string, text: string) => api("slips", { method: "POST", json: { itemId, text } });
+export const removeSlip = (id: string) => api(`slips?id=${id}`, { method: "DELETE" });
 
 const CHUNK = 3 * 1024 * 1024;
 export async function upload(id: string, bytes: Uint8Array): Promise<void> {

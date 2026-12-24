@@ -25,10 +25,14 @@ export type Item = {
   error: string | null;
   position: Position | null;
   progress: number;
+  /** The one line that the reader wrote at the end. */
+  kept: string | null;
   addedAt: string;
   openedAt: string | null;
   finishedAt: string | null;
+  droppedAt: string | null;
 };
+export type Slip = { id: string; text: string; title: string | null; createdAt: string };
 export type ItemWithText = Item & { html: string | null };
 
 export const WORDS_PER_MINUTE = 230;
