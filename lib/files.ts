@@ -47,7 +47,10 @@ export class BlobFiles implements Files {
     // The cache can be a minute old, which would bring back a deleted piece or an old place.
     const found = await get(path, { access: "private", useCache: false });
     if (!found?.stream) return null;
-    return { bytes: new Uint8Array(await new Response(found.stream).arrayBuffer()), tag: found.blob.etag };
+    // A compressed answer has a "weak" tag, W/"…". Conditional writes only match the strong form.
+    if (found.blob.etag.startsWith("W/")) console.warn(`Weak tag on ${path}`);
+    const tag = found.blob.etag.replace(/^W\//, "");
+    return { bytes: new Uint8Array(await new Response(found.stream).arrayBuffer()), tag };
   }
   async write(path: string, bytes: Uint8Array, tag?: string | null) {
     const { put, BlobPreconditionFailedError } = await import("@vercel/blob");
@@ -57,7 +60,10 @@ export class BlobFiles implements Files {
         allowOverwrite: tag !== null, ...(tag ? { ifMatch: tag } : {}),
       });
     } catch (e) {
-      if (e instanceof BlobPreconditionFailedError || (tag === null && /already exists/i.test((e as Error).message))) throw new Conflict(path);
+      if (e instanceof BlobPreconditionFailedError || (tag === null && /already exists/i.test((e as Error).message))) {
+        console.warn(`Conflict on ${path}: expected ${tag}`);
+        throw new Conflict(path);
+      }
       throw e;
     }
   }
