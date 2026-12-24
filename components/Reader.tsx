@@ -5,7 +5,7 @@ import * as api from "../lib/client/api.ts";
 import { openEpub, type Section } from "../lib/client/epub.ts";
 import { enter } from "../lib/client/fullscreen.ts";
 import { cleanHtml, textOf } from "../lib/client/html.ts";
-import { describe } from "../lib/client/ingest.ts";
+import { describeFile } from "../lib/client/ingest.ts";
 import { FlowSource, Pager, PdfSource, type Source, type View } from "../lib/client/pager.ts";
 import { PlaceKeeper } from "../lib/client/place.ts";
 import { openPdf } from "../lib/client/pdf.ts";
@@ -54,13 +54,7 @@ async function openBook(item: ItemWithText, reflow: () => void): Promise<{ sourc
     return { source, sections, chapters };
   }
   const bytes = await api.download(item.id);
-  // A file that came from a link gets its real title and length on the first open.
-  if (!item.words && !item.pages) {
-    const { title, author, lang, words, pages } = await describe(item.kind, bytes, item.title);
-    // A title that is only the file name in the address gives way to the real one.
-    const fromAddress = item.url && decodeURIComponent(item.url).includes(item.title);
-    api.patch(item.id, { ...(fromAddress ? { title } : {}), author, lang, words, pages }).catch(() => {});
-  }
+  if (!item.words && !item.pages) describeFile(item, bytes).catch(() => {});
   if (item.kind === "pdf") return { source: await PdfSource.create(await openPdf(bytes)), sections: [] };
   const book = openEpub(bytes);
   const source = new FlowSource(book.sections, book.lang, reflow);

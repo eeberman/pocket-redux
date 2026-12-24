@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { guard, signIn } from "../lib/auth.ts";
 import { postLinks } from "../lib/post.ts";
+import { nameOf } from "../lib/items.ts";
 import { extract } from "../lib/extract.ts";
 import { decode } from "../lib/fetch-page.ts";
 import { assertPublic, cleanUrl, isPrivateAddress } from "../lib/url.ts";
@@ -103,4 +104,18 @@ test("footnotes outside the article come back, and hidden slides stay", () => {
 
 test("a post gives its links, but not its pictures or its own address", () => {
   assert.deepEqual(postLinks(`<blockquote class="twitter-tweet"><p lang="en">New research <a href="https://t.co/abc123">https://t.co/abc123</a> <a href="https://t.co/pic99">pic.twitter.com/pic99</a></p>&mdash; A <a href="https://twitter.com/a/status/1?ref_src=x">Dec 1</a></blockquote>`), ["https://t.co/abc123"]);
+});
+
+test("figures that the extractor drops come back in their place", () => {
+  const p = (n: number) => `<p>${`Paragraph ${n}, with commas, for the readers of it. `.repeat(12)}</p>`;
+  const fig = (n: string, cap = "") => `<div class="media-column"><figure><img src="/${n}.png">${cap}</figure></div>`;
+  const { html } = extract(`<html><body><main><article>${p(1)}${fig("one")}${fig("two")}${p(2)}${fig("three", "<figcaption>Three</figcaption>")}</article>
+    <div class="related-media"><a href="/other"><figure><img src="/teaser.png"></figure></a></div></main></body></html>`, "https://a.com/z");
+  const order = [...html!.matchAll(/Paragraph (\d), with commas, for the readers of it\. Paragraph|\/(\w+)\.png/g)].map((m) => m[1] ?? m[2]);
+  assert.deepEqual(order.filter((x, i) => x !== order[i - 1]), ["1", "one", "two", "2", "three"]);
+});
+
+test("a page without a title gets a readable name", () => {
+  assert.equal(nameOf("https://www.nytimes.com/interactive/2026/12/14/opinion/ai-college-education.html?x=1"), "Ai college education");
+  assert.equal(nameOf("https://a.com/p"), "a.com/p");
 });

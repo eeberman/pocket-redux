@@ -1,5 +1,6 @@
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
+import { collectFigures, restoreFigures } from "./figures.ts";
 import { addNotes, collectNotes, cutOffNote, prepare, showNotes } from "./prepare.ts";
 import { countWords, type FileLink } from "./types.ts";
 
@@ -84,6 +85,7 @@ export function extract(source: string, address: string): Extracted {
 
   const notes = collectNotes(document as unknown as Document);
   prepare(document as unknown as Document);
+  const figures = collectFigures(document as unknown as Document);
   // These two come first, because Readability takes the page apart.
   const files = findFiles(document as unknown as Document);
   const plain = document.querySelector("main,article") || files.length ? pageText(document as unknown as Document) : null;
@@ -91,6 +93,10 @@ export function extract(source: string, address: string): Extracted {
   const found = countWords(article?.textContent ?? "");
   const isArticle = found >= MIN_WORDS;
   const body = isArticle ? { html: article!.content ?? "", words: found } : plain && plain.words >= MIN_WORDS ? plain : null;
+  if (body && isArticle) {
+    const { document: text } = parseHTML(`<!doctype html><html><head></head><body>${body.html}</body></html>`);
+    if (restoreFigures(text as unknown as Document, figures)) body.html = text.body.innerHTML;
+  }
   return {
     title: tidy(article?.title) ?? title,
     author: tidy(article?.byline, 120),

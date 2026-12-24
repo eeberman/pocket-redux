@@ -39,6 +39,24 @@ export async function addFile(file: File): Promise<string> {
   return addText(html, name);
 }
 
+/** A file that came from a link gets its real title and length here. */
+export async function describeFile(item: Item, bytes: Uint8Array): Promise<void> {
+  if (item.kind === "article") return;
+  const { title, author, lang, words, pages } = await describe(item.kind, bytes, item.title);
+  // A title that is only the file name in the address gives way to the real one.
+  const fromAddress = item.url && decodeURIComponent(item.url).includes(item.title);
+  await patch(item.id, { ...(fromAddress ? { title } : {}), author, lang, words, pages });
+}
+
+/** The largest words on the first page are the title. */
+async function largestWords(doc: Awaited<ReturnType<typeof openPdf>>): Promise<string | null> {
+  const { items } = await (await doc.getPage(1)).getTextContent();
+  const parts = items.flatMap((i) => ("str" in i && i.str.trim() && Math.abs(i.transform[1]) < 0.01 ? [{ text: i.str.trim(), size: Math.abs(i.transform[3]) }] : []));
+  const top = Math.max(0, ...parts.map((p) => p.size));
+  const title = parts.filter((p) => p.size > top * 0.95).map((p) => p.text).join(" ").replace(/\s+/g, " ").trim();
+  return title.length >= 8 && title.length <= 250 ? title : null;
+}
+
 export async function describe(kind: "pdf" | "epub", bytes: Uint8Array, name: string): Promise<NewItem> {
   if (kind === "epub") {
     const book = openEpub(bytes);
@@ -50,7 +68,7 @@ export async function describe(kind: "pdf" | "epub", bytes: Uint8Array, name: st
     const info = (await doc.getMetadata().catch(() => null))?.info as { Title?: string; Author?: string } | undefined;
     // Many PDFs carry a useless title, such as "Microsoft Word - final2.doc".
     const good = info?.Title?.trim() && !/\.\w{2,4}$|^untitled|^microsoft/i.test(info.Title.trim());
-    return { kind, title: good ? info!.Title!.trim() : name, author: info?.Author?.trim() || null, pages: doc.numPages };
+    return { kind, title: good ? info!.Title!.trim() : (await largestWords(doc).catch(() => null)) ?? name, author: info?.Author?.trim() || null, pages: doc.numPages };
   } finally {
     await doc.loadingTask.destroy();
   }

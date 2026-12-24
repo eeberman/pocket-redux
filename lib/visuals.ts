@@ -13,12 +13,22 @@ export function addFreezer(): void {
   Object.assign(window, { readerFreeze(on: boolean) { frozen = on; if (!on) { const jobs = held; held = []; jobs.forEach((j) => next(j)); } } });
 }
 
+/** Remembers which stories are here at the start. Some sites add the next story when the reader comes near the end. */
+export function markStories(): void {
+  document.querySelectorAll("article").forEach((a) => a.setAttribute("data-reader-first", ""));
+}
+
 /** Finds every visual that is more than a plain picture, and marks the box that holds all of it. */
 export function markVisuals(): Unit[] {
   const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
   const all = (sel: string, el: ParentNode = document) => [...el.querySelectorAll<HTMLElement>(sel)];
   const size = (el: Element) => el.getBoundingClientRect();
   const words = clean(document.body.innerText).length;
+
+  const first = all("article[data-reader-first]");
+  // Some pages build themselves anew, and then the mark is gone. In that case nothing is safe to remove.
+  if (first.some((a) => clean(a.innerText).split(" ").length > 100))
+    for (const a of all("article:not([data-reader-first])")) if (!first.some((f) => f.contains(a) || a.contains(f))) a.remove();
 
   // Cookie banners, sign-up boxes and bars that follow the reader.
   for (const el of all("body *")) {

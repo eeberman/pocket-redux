@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/client/api.ts";
-import { ACCEPT, addFile, addText, prepareText } from "../lib/client/ingest.ts";
+import { ACCEPT, addFile, addText, describeFile, prepareText } from "../lib/client/ingest.ts";
 import type { Mode } from "../lib/client/prefs.ts";
 import { duration, isCollecting, minutes, type Item, type Slip } from "../lib/types.ts";
 import { ModeSwitch } from "./Room.tsx";
@@ -29,6 +29,15 @@ export function List({ mode, onMode, onRead }: { mode: Mode; onMode(m: Mode): vo
     const t = setInterval(refresh, 4000);
     return () => clearInterval(t);
   }, [collecting, refresh]);
+
+  // A file from a link has only its address as a name, until the app looks inside it once.
+  const looked = useRef(new Set<string>());
+  useEffect(() => {
+    const next = items?.find((i) => i.kind !== "article" && i.status === "ready" && i.url && !i.words && !i.pages && !looked.current.has(i.id));
+    if (!next) return;
+    looked.current.add(next.id);
+    api.download(next.id).then((bytes) => describeFile(next, bytes)).then(refresh, () => setItems((all) => all && [...all]));
+  }, [items, refresh]);
 
   const run = useCallback(async (label: string, job: () => Promise<string | null | void>) => {
     setBusy(label); setMessage(null);

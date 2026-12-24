@@ -43,3 +43,12 @@ test("the browser takes stills, and cannot reach this computer", { skip: !canRen
   assert.equal(html!.match(/<aside>/g)?.length, 2, "the empty canvas and the blocked frame each leave a note");
   assert.doesNotMatch(html!, /cookies|Turn the wheel/);
 });
+
+test("the next story that a page adds is not part of this one", { skip: !canRender() }, async () => {
+  const p = (w: string) => `<p>${`${w} paragraph, with commas, for readers. `.repeat(20)}</p>`;
+  const page = await render("https://a.example/story", `<html><head><title>Mine</title></head><body><main id="m"><article>${p("Mine").repeat(12)}</article></main>
+    <script>let n = 0; addEventListener("scroll", () => { if (scrollY + innerHeight > document.documentElement.scrollHeight - 900 && n++ < 9) m.insertAdjacentHTML("beforeend", "<article>" + ${JSON.stringify(p("Other").repeat(12))} + "</article>"); });</script></body></html>`);
+  const { html } = extract(page.html, page.url);
+  assert.match(html!, /Mine paragraph/);
+  assert.doesNotMatch(html!, /Other paragraph/);
+});

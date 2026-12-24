@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { zipSync } from "fflate";
-import { extract } from "./extract.ts";
+import { extract, type Extracted } from "./extract.ts";
 import { canRender, render } from "./render.ts";
 import { fetchPage } from "./fetch-page.ts";
 import { files } from "./files.ts";
@@ -76,6 +76,13 @@ export const deleteSlip = (id: string) =>
 export type SaveResult = { item: Item; already: boolean; rest?: () => Promise<void> };
 type Rest = SaveResult["rest"];
 
+/** A name for a page that gave none: ".../ai-college-education.html" is "Ai college education". */
+export function nameOf(url: string): string {
+  const { pathname, hostname } = new URL(url);
+  const words = pathname.split("/").filter((p) => /[a-z]{3,}[-_][a-z]/i.test(p)).pop()?.replace(/\.\w{2,5}$/, "").replace(/[-_]+/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : `${hostname.replace(/^www\./, "")}${pathname.length > 1 ? pathname : ""}`;
+}
+
 /** Saves a link. A link whose text cannot be extracted stays in the list, marked as failed. */
 export async function saveLink(input: string, title?: string, again = false): Promise<SaveResult | null> {
   const given = cleanUrl(input);
@@ -87,14 +94,15 @@ export async function saveLink(input: string, title?: string, again = false): Pr
     const known = items.find((i) => i.url === url);
     if (known && again) return { id: known.id, already: isCollecting(known) };
     if (known) { known.addedAt = now(); return { id: known.id, already: known.status === "ready" || isCollecting(known) }; }
-    const item = { ...blank("article", "failed", title || url), url, site: new URL(url).hostname.replace(/^www\./, ""), error: "The text was not collected." };
+    const item = { ...blank("article", "failed", title || nameOf(url)), url, site: new URL(url).hostname.replace(/^www\./, ""), error: "The text was not collected." };
     items.push(item);
     return { id: item.id, already: false };
   });
   if (post && !post.article && !already) {
     // The post is all there is, so the post is the piece.
     const { html, words } = extract(post.html, given);
-    const text = html ?? post.html;
+    const short = /…\s*(<|&mdash;|—)/.test(post.html) ? "<aside>The post is longer than this. X gives other apps only the start. Open the original page to read the rest.</aside>" : "";
+    const text = (html ?? post.html) + short;
     await updateItem(id, { title: title ?? `A post by ${post.author}`, author: post.author, html: text, words: words || countWords(text.replace(/<[^>]+>/g, " ")), status: "ready", error: null });
     return { item: (await find(id))!, already };
   }
@@ -105,12 +113,12 @@ export async function saveLink(input: string, title?: string, again = false): Pr
 const NO_TEXT = "The page did not give its text. It can need a sign-in.";
 
 /** Opens the page in a real browser, and keeps the text with a still of every chart and drawing in it. */
-async function illustrate(id: string, url: string, source: string, plainWords: number): Promise<void> {
+async function illustrate(id: string, url: string, source: string, plain: Omit<Extracted, "html"> | null): Promise<void> {
   try {
     const page = await render(url, source);
     const { html, ...meta } = extract(page.html, page.url);
     // Some pages cover or remove their text once they run. Then the plain version is the better one.
-    if (!html || meta.words < plainWords * 0.7) { console.warn(`Kept the plain version of ${new URL(url).hostname}`); return await updateItem(id, { collecting: null }); }
+    if (!html || meta.words < (plain?.words ?? 0) * 0.7) { console.warn(`Kept the plain version of ${new URL(url).hostname}`); return await updateItem(id, { collecting: null }); }
     const used = Object.fromEntries([...page.stills].filter(([n]) => html.includes(`"reader:${n}"`)).map(([n, bytes]) => [String(n), bytes]));
     const pack = Object.keys(used).length ? zipSync(used, { level: 0 }) : new Uint8Array();
     const parts = Math.ceil(pack.length / CHUNK), before = await find(id);
@@ -118,7 +126,8 @@ async function illustrate(id: string, url: string, source: string, plainWords: n
     for (let n = 0; n < parts; n++) await putChunk(id, n, pack.subarray(n * CHUNK, (n + 1) * CHUNK));
     // New pictures move the text a little, so the place moves in proportion.
     const position = before.position && before.words ? { ...before.position, o: Math.round((before.position.o * meta.words) / before.words) } : before.position;
-    await updateItem(id, { ...meta, html, parts, stills: parts ? randomUUID() : null, position, status: "ready", error: null, collecting: null });
+    // A running page can change its own title and author, so the first ones count.
+    await updateItem(id, { ...meta, ...(plain && { title: plain.title, author: plain.author, site: plain.site, excerpt: plain.excerpt }), html, parts, stills: parts ? randomUUID() : null, position, status: "ready", error: null, collecting: null });
     await files.remove(Array.from({ length: Math.max(0, before.parts - parts) }, (_, n) => partPath(id, parts + n)));
   } catch (e) {
     console.error(`No stills from ${new URL(url).hostname}: ${(e as Error).message.split("\n")[0]}`);
@@ -133,7 +142,7 @@ async function collect(id: string, url: string, given?: string): Promise<Rest> {
       const { html, ...meta } = extract(page.html, page.url);
       // A page that only leads to one file is that file.
       if (!html && meta.files.length === 1 && !given) return await collect(id, meta.files[0].url, meta.files[0].title);
-      const rest: Rest = canRender() ? () => illustrate(id, page.url, page.html, meta.words) : undefined;
+      const rest: Rest = canRender() ? () => illustrate(id, page.url, page.html, html ? meta : null) : undefined;
       const collecting = rest ? now() : null;
       // A piece that you already have keeps its text and pictures until the new ones are complete.
       const had = rest && (await find(id))?.status === "ready";

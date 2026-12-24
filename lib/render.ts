@@ -2,7 +2,7 @@ import { access, rename, writeFile } from "node:fs/promises";
 import type { Browser } from "playwright-core";
 import { openGate } from "./gate.ts";
 import { BROWSER } from "./fetch-page.ts";
-import { addFreezer, markVisuals, placeStills } from "./visuals.ts";
+import { addFreezer, markStories, markVisuals, placeStills } from "./visuals.ts";
 
 export type Rendered = { html: string; url: string; stills: Map<number, Uint8Array> };
 
@@ -79,7 +79,9 @@ async function run(address: string, source?: string): Promise<Rendered> {
     await page.waitForLoadState("load", { timeout: 12_000 }).catch(() => {});
 
     // Many pages load or draw a part only when it comes into view.
-    for (let y = 0, n = 0; n < 90 && left() > TIME * 0.7; n++) {
+    await page.evaluate(markStories);
+    const reach = 1.6 * (await page.evaluate(() => document.documentElement.scrollHeight)) + 3_000;
+    for (let y = 0, n = 0; y < reach && n < 90 && left() > TIME * 0.7; n++) {
       const height = await page.evaluate((y) => { scrollTo(0, y); return document.documentElement.scrollHeight; }, y);
       if (y >= height) break;
       y += Math.max(700, height / 80);
