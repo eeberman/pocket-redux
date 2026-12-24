@@ -5,7 +5,8 @@ import { canRender, render } from "./render.ts";
 import { fetchPage } from "./fetch-page.ts";
 import { files } from "./files.ts";
 import { Library } from "./library.ts";
-import { CHUNK, isCollecting, type Item, type ItemWithText, type Slip } from "./types.ts";
+import { CHUNK, countWords, isCollecting, type Item, type ItemWithText, type Slip } from "./types.ts";
+import { readPost } from "./post.ts";
 import { cleanUrl } from "./url.ts";
 
 const library = new Library(files);
@@ -77,8 +78,10 @@ type Rest = SaveResult["rest"];
 
 /** Saves a link. A link whose text cannot be extracted stays in the list, marked as failed. */
 export async function saveLink(input: string, title?: string, again = false): Promise<SaveResult | null> {
-  const url = cleanUrl(input);
-  if (!url) return null;
+  const given = cleanUrl(input);
+  if (!given) return null;
+  const post = await readPost(given);
+  const url = post?.article ?? given;
   // The link goes in first: it is safe even if the site is slow or the request dies.
   const { id, already } = await library.change(({ items }) => {
     const known = items.find((i) => i.url === url);
@@ -88,6 +91,13 @@ export async function saveLink(input: string, title?: string, again = false): Pr
     items.push(item);
     return { id: item.id, already: false };
   });
+  if (post && !post.article && !already) {
+    // The post is all there is, so the post is the piece.
+    const { html, words } = extract(post.html, given);
+    const text = html ?? post.html;
+    await updateItem(id, { title: title ?? `A post by ${post.author}`, author: post.author, html: text, words: words || countWords(text.replace(/<[^>]+>/g, " ")), status: "ready", error: null });
+    return { item: (await find(id))!, already };
+  }
   const rest = already ? undefined : await collect(id, url, title);
   return { item: (await find(id))!, already, rest };
 }

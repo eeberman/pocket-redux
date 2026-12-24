@@ -54,6 +54,7 @@ In both modes the list is closed while you read. To change pieces, you put the c
 Web links, PDF, EPUB, Word, HTML, Markdown, plain text and pasted text.
 If a page's point is its files, such as a list of slide decks, the app names them and you choose. You asked for that page, so this is an answer and not a suggestion.
 Slides show one at a time.
+A post on X is a pointer: the app follows its link and keeps the article. A post without a link is kept as a short piece.
 
 **Pictures and charts** stay small in the text. Click one, and it fills the screen. Click again, or press `Esc` or a reading key, and you are back at your sentence. It is a click and not a key, because a page can hold several pictures.
 **Recordings** play where they stand, and only when you click them.

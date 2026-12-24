@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { guard, signIn } from "../lib/auth.ts";
+import { postLinks } from "../lib/post.ts";
 import { extract } from "../lib/extract.ts";
 import { decode } from "../lib/fetch-page.ts";
 import { assertPublic, cleanUrl, isPrivateAddress } from "../lib/url.ts";
@@ -98,4 +99,8 @@ test("footnotes outside the article come back, and hidden slides stay", () => {
     <footer class="footer"><ol><li id="fn1">The source of the claim, with its page.</li></ol></footer></main></body></html>`, "https://a.com/z").html!;
   assert.match(out, /<h2>Notes<\/h2><div id="fn1">The source of the claim/);
   assert.match(out, /Step two/);
+});
+
+test("a post gives its links, but not its pictures or its own address", () => {
+  assert.deepEqual(postLinks(`<blockquote class="twitter-tweet"><p lang="en">New research <a href="https://t.co/abc123">https://t.co/abc123</a> <a href="https://t.co/pic99">pic.twitter.com/pic99</a></p>&mdash; A <a href="https://twitter.com/a/status/1?ref_src=x">Dec 1</a></blockquote>`), ["https://t.co/abc123"]);
 });
