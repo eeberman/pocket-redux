@@ -30,6 +30,13 @@ export function markVisuals(): Unit[] {
   if (first.some((a) => clean(a.innerText).split(" ").length > 100))
     for (const a of all("article:not([data-reader-first])")) if (!first.some((f) => f.contains(a) || a.contains(f))) a.remove();
 
+  // Reaction buttons, share icons and author thumbnails. A small picture inside a sentence can be a symbol, so it stays.
+  for (const img of all("img") as HTMLImageElement[]) {
+    const { width, height } = img.getBoundingClientRect();
+    if (!img.complete || img.naturalWidth < 2 || !width || width > 48 || height > 48) continue;
+    if (clean(img.closest("p,li,td,th,dd,h1,h2,h3,h4,figure,blockquote")?.textContent).length < 25) img.remove();
+  }
+
   // Cookie banners, sign-up boxes and bars that follow the reader.
   for (const el of all("body *")) {
     const pos = getComputedStyle(el).position;

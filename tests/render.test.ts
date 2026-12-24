@@ -52,3 +52,12 @@ test("the next story that a page adds is not part of this one", { skip: !canRend
   assert.match(html!, /Mine paragraph/);
   assert.doesNotMatch(html!, /Other paragraph/);
 });
+
+test("small icons go, and small symbols in a sentence and real pictures stay", { skip: !canRender() }, async () => {
+  const pic = (id: string, size: number) => `<img alt="${id}" width="${size}" height="${size}" src="data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><rect width="${size}" height="${size}" fill="red"/></svg>`)}">`;
+  const p = `<p>${"A paragraph, with commas, for readers. ".repeat(20)}</p>`;
+  const page = await render("https://a.example/icons", `<html><body><article>${p}<ul><li>${pic("fire", 24)}</li></ul><p>The rate of change is written as ${pic("symbol", 20)} in this text.</p><figure>${pic("photo", 400)}</figure>${p}</article></body></html>`);
+  assert.doesNotMatch(page.html, /alt="fire"/);
+  assert.match(page.html, /alt="symbol"/);
+  assert.match(page.html, /alt="photo"/);
+});
