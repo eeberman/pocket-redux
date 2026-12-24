@@ -1,7 +1,7 @@
 import type { Browser } from "playwright-core";
 import { openGate } from "./gate.ts";
 import { BROWSER } from "./fetch-page.ts";
-import { markVisuals, placeStills } from "./visuals.ts";
+import { addFreezer, markVisuals, placeStills } from "./visuals.ts";
 
 export type Rendered = { html: string; url: string; stills: Map<number, Uint8Array> };
 
@@ -47,6 +47,8 @@ async function run(address: string, source?: string): Promise<Rendered> {
       viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1.5, userAgent: BROWSER, locale: "en-US",
       reducedMotion: "reduce", colorScheme: "light", acceptDownloads: false,
     });
+    await page.addInitScript(addFreezer);
+    const freeze = (on: boolean) => page.evaluate((on) => (window as unknown as { readerFreeze(on: boolean): void }).readerFreeze(on), on);
     page.setDefaultTimeout(15_000);
     const broken = new Set<unknown>();
     page.on("response", (r) => { if (r.status() >= 400 && r.request().isNavigationRequest()) broken.add(r.frame()); });
@@ -67,12 +69,15 @@ async function run(address: string, source?: string): Promise<Rendered> {
 
     const units = await page.evaluate(markVisuals);
     const stills = new Map<number, Uint8Array>();
+    await freeze(true);
     for (const { n } of units.slice(0, MOST_STILLS)) {
       if (left() < 15_000) break;
       try {
         const box = page.locator(`[data-reader-shot="${n}"]`);
         await box.scrollIntoViewIfNeeded({ timeout: 4_000 });
-        await page.waitForTimeout(250);
+        // Each drawing gets a moment to run after it comes into view.
+        const run = async (ms: number) => { await freeze(false); await page.waitForTimeout(ms); await freeze(true); };
+        await run(250);
         // An embed that did not load shows an error page.
         const frame = await (await box.elementHandle())?.contentFrame();
         if (frame && (broken.has(frame) || frame.url().startsWith("chrome-error:"))) continue;
@@ -80,7 +85,7 @@ async function run(address: string, source?: string): Promise<Rendered> {
         const { width, height } = (await box.boundingBox()) ?? (await page.waitForTimeout(1_500), await box.boundingBox())!;
         const blank = (b: Buffer) => b.length < width * height * 2.25 * BLANK;
         let picture = await shot();
-        if (blank(picture)) { await page.waitForTimeout(1_500); picture = await shot(); }
+        if (blank(picture)) { await run(1_500); picture = await shot(); }
         if (!blank(picture)) stills.set(n, new Uint8Array(picture));
       } catch (e) { console.warn(`Still ${n} failed: ${(e as Error).message.split("\n")[0]}`); }
     }

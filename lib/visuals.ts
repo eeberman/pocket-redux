@@ -5,6 +5,14 @@
 
 export type Unit = { n: number; label: string; kind: "chart" | "drawing" | "video" | "embed"; moves: boolean };
 
+/** Lets the server stop and start the page's animations. Thirty of them at once leave no time for the pictures. */
+export function addFreezer(): void {
+  const next = window.requestAnimationFrame.bind(window);
+  let frozen = false, held: FrameRequestCallback[] = [];
+  window.requestAnimationFrame = (job) => (frozen ? held.push(job) : next(job));
+  Object.assign(window, { readerFreeze(on: boolean) { frozen = on; if (!on) { const jobs = held; held = []; jobs.forEach((j) => next(j)); } } });
+}
+
 /** Finds every visual that is more than a plain picture, and marks the box that holds all of it. */
 export function markVisuals(): Unit[] {
   const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
