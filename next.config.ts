@@ -1,0 +1,39 @@
+import type { NextConfig } from "next";
+
+const dev = process.env.NODE_ENV === "development";
+
+// Saved articles are other people's HTML. DOMPurify cleans them in the reader;
+// this policy is the second barrier: no foreign scripts, frames or form posts.
+const csp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${dev ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' https: data: blob:",
+  "font-src 'self' data: blob:",
+  "connect-src 'self' data: blob:" + (dev ? " ws:" : ""),
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "frame-src 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+  "base-uri 'none'",
+].join("; ");
+
+const config: NextConfig = {
+  serverExternalPackages: ["@electric-sql/pglite", "pg", "linkedom", "@mozilla/readability"],
+  devIndicators: false,
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: csp },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
+    ];
+  },
+};
+export default config;

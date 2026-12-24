@@ -1,0 +1,46 @@
+export type Kind = "article" | "epub" | "pdf";
+
+/**
+ * uploading: the file has not fully arrived, so the item is hidden from the list.
+ * ready:     the item can be read.
+ * failed:    the link is kept, but its text could not be extracted.
+ */
+export type Status = "uploading" | "ready" | "failed";
+
+/** s = section (chapter); o = character offset in that section, or page index for a PDF. */
+export type Position = { s: number; o: number };
+
+export type Item = {
+  id: string;
+  kind: Kind;
+  status: Status;
+  url: string | null;
+  title: string;
+  author: string | null;
+  site: string | null;
+  excerpt: string | null;
+  lang: string | null;
+  words: number;
+  pages: number;
+  error: string | null;
+  position: Position | null;
+  progress: number;
+  addedAt: string;
+  openedAt: string | null;
+  finishedAt: string | null;
+};
+export type ItemWithText = Item & { html: string | null };
+
+export const WORDS_PER_MINUTE = 230;
+const WORDS_PER_PDF_PAGE = 400;
+
+export function minutes(item: Pick<Item, "words" | "pages">): number {
+  const words = item.words || item.pages * WORDS_PER_PDF_PAGE;
+  return Math.max(1, Math.round(words / WORDS_PER_MINUTE));
+}
+export function duration(min: number): string {
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60), m = min % 60;
+  return m && h < 10 ? `${h} h ${m} min` : `${h} h`;
+}
+export const countWords = (text: string) => text.match(/\S+/g)?.length ?? 0;

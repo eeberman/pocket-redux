@@ -1,0 +1,37 @@
+import type { Item, ItemWithText } from "../types.ts";
+
+export async function api<T = unknown>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  const { json, ...rest } = init ?? {};
+  let res: Response;
+  try {
+    res = await fetch(`/api/${path}`, json === undefined ? rest : { ...rest, body: JSON.stringify(json), headers: { "content-type": "application/json" } });
+  } catch {
+    throw new Error("The app could not reach its server. Check the connection.");
+  }
+  if (res.status === 401 && path !== "login") location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error ?? "The server had a problem. Try again.");
+  return body as T;
+}
+export const list = () => api<Item[]>("items");
+export const load = (id: string) => api<ItemWithText>(`items/${id}`);
+export const patch = (id: string, json: object, keepalive = false) => api(`items/${id}`, { method: "PATCH", json, keepalive });
+export const remove = (id: string) => api(`items/${id}`, { method: "DELETE" });
+export const save = (url: string) => api<{ item: Item; already: boolean }>("save", { method: "POST", json: { url } });
+
+const CHUNK = 3 * 1024 * 1024;
+export async function upload(id: string, bytes: Uint8Array): Promise<void> {
+  for (let i = 0; i * CHUNK < bytes.length; i++)
+    await api(`items/${id}/file?chunk=${i}`, { method: "PUT", body: bytes.slice(i * CHUNK, (i + 1) * CHUNK) });
+}
+export async function download(id: string): Promise<Uint8Array> {
+  const parts: Uint8Array[] = [];
+  for (let i = 0; ; i++) {
+    const res = await fetch(`/api/items/${id}/file?chunk=${i}`);
+    if (res.status === 204) break;
+    if (!res.ok) throw new Error("The file could not be loaded. Try again.");
+    parts.push(new Uint8Array(await res.arrayBuffer()));
+  }
+  if (!parts.length) throw new Error("The file is missing. Delete this item and add the file again.");
+  return new Uint8Array(await new Blob(parts as BlobPart[]).arrayBuffer());
+}
