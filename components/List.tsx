@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/client/api.ts";
 import { ACCEPT, addFile, addText, prepareText } from "../lib/client/ingest.ts";
 import type { Mode } from "../lib/client/prefs.ts";
-import { duration, minutes, type Item, type Slip } from "../lib/types.ts";
+import { duration, isCollecting, minutes, type Item, type Slip } from "../lib/types.ts";
 import { ModeSwitch } from "./Room.tsx";
 
 const isLink = (t: string) => /^\s*(https?:\/\/)?[\w-]+(\.[\w-]+)+(:\d+)?([/?#]\S*)?\s*$/i.test(t);
@@ -23,19 +23,26 @@ export function List({ mode, onMode, onRead }: { mode: Mode; onMode(m: Mode): vo
 
   const refresh = useCallback(() => api.list().then(setItems, (e) => setMessage(e.message)), []);
   useEffect(() => { refresh(); }, [refresh]);
+  const collecting = !!items?.some(isCollecting);
+  useEffect(() => {
+    if (!collecting) return;
+    const t = setInterval(refresh, 4000);
+    return () => clearInterval(t);
+  }, [collecting, refresh]);
 
-  const run = useCallback(async (label: string, job: () => Promise<string | void>) => {
+  const run = useCallback(async (label: string, job: () => Promise<string | null | void>) => {
     setBusy(label); setMessage(null);
     try { setMessage((await job()) || null); } catch (e) { setMessage((e as Error).message); }
     setBusy(null);
     refresh();
   }, [refresh]);
 
-  const saveLink = useCallback((url: string, title?: string) => run(title ? `Getting “${title}”` : "Collecting the text", async () => {
-    const { item, already } = await api.save(url, title);
+  const saveLink = useCallback((url: string, title?: string, again = false) => run(title && !again ? `Getting “${title}”` : "Collecting the text", async () => {
+    const { item, already } = await api.save(url, title, again);
+    if (again) return already ? "The app is already getting this page." : null;
     if (already) return "That one is already in your list. It is now at the top.";
     if (item.files?.length) { setFiles(item.id); return `This page has ${item.files.length === 1 ? "a file" : `${item.files.length} files`}. Choose what you want to read.`; }
-    return item.status === "ready" ? `Added “${item.title}”.` : "The link is in your list, but its text did not come through.";
+    return item.status === "ready" ? `Added “${item.title}”.` : isCollecting(item) ? "The link is in your list. Its text needs a little longer." : "The link is in your list, but its text did not come through.";
   }), [run]);
   const files = useCallback((list: FileList) => run("Adding", async () => {
     const done: string[] = [], failed: string[] = [];
@@ -107,10 +114,10 @@ export function List({ mode, onMode, onRead }: { mode: Mode; onMode(m: Mode): vo
         {shown?.map((i) => (
           <li key={i.id} className={i.droppedAt ? "down" : ""}>
             <div className="piece">
-              {i.status === "ready" ? <button className="title" onClick={() => onRead(i)}>{i.title}</button> : <span className="title off">{i.title}</span>}
+              {i.status === "ready" && !isCollecting(i) ? <button className="title" onClick={() => onRead(i)}>{i.title}</button> : <span className="title off">{i.title}</span>}
               <small>{[i.author, i.site !== i.author && i.site, i.status === "ready" && (i.words || i.pages) && duration(minutes(i)), i.finishedAt && "finished", i.droppedAt && "put down"].filter(Boolean).join(", ")}</small>
               {i.kept && <p className="kept">{i.kept}</p>}
-              {i.status === "failed" && <p className="trouble">{i.error}</p>}
+              {isCollecting(i) ? <p className="waiting">Getting the page and its pictures. This can take a minute or two.</p> : i.status === "failed" && <p className="trouble">{i.error}</p>}
               {!!i.files?.length && (
                 <button className="plain files" aria-expanded={showFiles === i.id} onClick={() => setFiles(showFiles === i.id ? null : i.id)}>
                   {showFiles === i.id ? "Hide the files" : i.files.length === 1 ? "Show the file on this page" : `Show the ${i.files.length} files on this page`}
@@ -127,6 +134,7 @@ export function List({ mode, onMode, onRead }: { mode: Mode; onMode(m: Mode): vo
               {open === i.id && (
                 <div className="row">
                   {i.status === "failed" && <button onClick={() => { setOpen(null); saveLink(i.url!); }}>Try again</button>}
+                  {i.status === "ready" && i.kind === "article" && i.url && !isCollecting(i) && <button onClick={() => { setOpen(null); saveLink(i.url!, undefined, true); }}>Get the page again</button>}
                   {i.url && <a href={i.url} target="_blank" rel="noreferrer">Open the original page</a>}
                   {i.kind === "article" && i.url && <textarea rows={1} aria-label="Paste the text" placeholder="Copy the text from the page and paste it here"
                     onPaste={(e) => {

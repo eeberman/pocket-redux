@@ -20,7 +20,7 @@ export const list = () => api<Item[]>("items");
 export const load = (id: string) => api<ItemWithText>(`items/${id}`);
 export const patch = (id: string, json: object, keepalive = false) => api(`items/${id}`, { method: "PATCH", json, keepalive });
 export const remove = (id: string) => api(`items/${id}`, { method: "DELETE" });
-export const save = (url: string, title?: string) => api<{ item: Item; already: boolean }>("save", { method: "POST", json: { url, title } });
+export const save = (url: string, title?: string, again = false) => api<{ item: Item; already: boolean }>("save", { method: "POST", json: { url, title, again } });
 export const slips = () => api<Slip[]>("slips");
 export const addSlip = (itemId: string, text: string) => api("slips", { method: "POST", json: { itemId, text } });
 export const removeSlip = (id: string) => api(`slips?id=${id}`, { method: "DELETE" });
@@ -29,10 +29,10 @@ export async function upload(id: string, bytes: Uint8Array): Promise<void> {
   for (let i = 0; i * CHUNK < bytes.length; i++)
     await api(`items/${id}/file?chunk=${i}`, { method: "PUT", body: bytes.slice(i * CHUNK, (i + 1) * CHUNK) });
 }
-export async function download(id: string): Promise<Uint8Array> {
+export async function download(id: string, version = ""): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
   for (let i = 0; ; i++) {
-    const res = await fetch(`/api/items/${id}/file?chunk=${i}`);
+    const res = await fetch(`/api/items/${id}/file?chunk=${i}${version && `&v=${version}`}`);
     if (res.status === 204) break;
     if (!res.ok) throw new Error("The file could not be loaded. Try again.");
     parts.push(new Uint8Array(await res.arrayBuffer()));

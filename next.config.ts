@@ -21,7 +21,9 @@ const csp = [
 ].join("; ");
 
 const config: NextConfig = {
-  serverExternalPackages: ["linkedom", "@mozilla/readability"],
+  serverExternalPackages: ["linkedom", "@mozilla/readability", "playwright-core", "@sparticuz/chromium"],
+  // The packed browser is data, so the build does not see that the server needs it.
+  outputFileTracingIncludes: { "/api/save": ["./node_modules/@sparticuz/chromium/bin/**", "./node_modules/playwright-core/browsers.json"] },
   devIndicators: false,
   poweredByHeader: false,
   async headers() {

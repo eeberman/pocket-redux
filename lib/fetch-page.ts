@@ -1,9 +1,10 @@
 import { assertPublic } from "./url.ts";
 
 const MAX_BYTES = 60 * 1024 * 1024;
+// Many publishers send an error to clients that do not look like a browser.
+export const BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 const HEADERS = {
-  // Many publishers send an error to clients that do not look like a browser.
-  "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+  "user-agent": BROWSER,
   accept: "text/html,application/xhtml+xml,application/pdf,application/epub+zip;q=0.9,*/*;q=0.8",
   "accept-language": "en-US,en;q=0.9",
 };

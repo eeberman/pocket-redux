@@ -38,7 +38,13 @@ export type Item = {
   droppedAt: string | null;
   /** Only for a page whose point is its files, such as a list of reports. */
   files?: FileLink[];
+  /** The stills of an article's charts and drawings are one ZIP file in `parts`. This changes with every new set. */
+  stills?: string | null;
+  /** Since when the server has been taking the stills. */
+  collecting?: string | null;
 };
+/** After this time, the work has died without a word. */
+export const isCollecting = (i: Pick<Item, "collecting">) => !!i.collecting && Date.now() - Date.parse(i.collecting) < 6 * 60_000;
 export type Slip = { id: string; text: string; title: string | null; createdAt: string };
 export type ItemWithText = Item & { html: string | null };
 

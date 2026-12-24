@@ -51,7 +51,9 @@ copy the text and paste it there.
 Online, everything is in the private Blob store. On one computer, the same files are in the `data` folder:
 copy that folder to make a backup.
 Your place saves on the device at every page turn. It goes online every few minutes and when you leave.
-Pictures in web articles still load from their website, so they need a connection.
+Stills of charts and drawings are part of your library. Ordinary pictures still load from their website, so they need a connection.
+
+On your own computer, the app takes stills only if `READER_CHROME` names a Chrome program. Online, it brings its own browser.
 
 ## Checks
 

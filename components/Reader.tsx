@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { unzipSync } from "fflate";
 import * as api from "../lib/client/api.ts";
 import { openEpub, type Section } from "../lib/client/epub.ts";
 import { enter } from "../lib/client/fullscreen.ts";
@@ -33,7 +34,9 @@ const RECORDING = /\.(mp3|m4a|wav|ogg|oga|opus)$/i;
 
 async function openBook(item: ItemWithText, reflow: () => void): Promise<{ source: Source; sections: Section[]; chapters?: Chapter[] }> {
   if (item.kind === "article") {
-    const html = cleanHtml(item.html ?? "");
+    const stills = item.stills ? unzipSync(await api.download(item.id, item.stills)) : {};
+    const urls = new Map(Object.entries(stills).map(([n, b]) => [n, URL.createObjectURL(new Blob([new Uint8Array(b)], { type: "image/jpeg" }))]));
+    const html = cleanHtml((item.html ?? "").replace(/"reader:(\d+)"/g, (_, n) => `"${urls.get(n) ?? ""}"`));
     const by = [item.author, item.site].filter(Boolean).join(", ");
     const head = document.createElement("header");
     head.append(Object.assign(document.createElement("h1"), { textContent: item.title }));
@@ -45,7 +48,10 @@ async function openBook(item: ItemWithText, reflow: () => void): Promise<{ sourc
     const chapters = headings(doc);
     const whole = head.outerHTML + doc.body.innerHTML;
     const sections = [{ title: item.title, html: whole, path: "", chars: textOf(whole).length }];
-    return { source: new FlowSource(sections, item.lang, reflow), sections, chapters };
+    const source = new FlowSource(sections, item.lang, reflow);
+    const dispose = source.dispose.bind(source);
+    source.dispose = () => { dispose(); urls.forEach((u) => URL.revokeObjectURL(u)); };
+    return { source, sections, chapters };
   }
   const bytes = await api.download(item.id);
   // A file that came from a link gets its real title and length on the first open.
