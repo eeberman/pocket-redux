@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/client/api.ts";
 import { ACCEPT, addFile, addText, describeFile, prepareText } from "../lib/client/ingest.ts";
+import { updateIfOld } from "../lib/client/version.ts";
 import type { Mode } from "../lib/client/prefs.ts";
 import { duration, isCollecting, minutes, type Item, type Slip } from "../lib/types.ts";
 import { ModeSwitch } from "./Room.tsx";
@@ -22,7 +23,14 @@ export function List({ mode, onMode, onRead }: { mode: Mode; onMode(m: Mode): vo
   const picker = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(() => api.list().then(setItems, (e) => setMessage(e.message)), []);
-  useEffect(() => { refresh(); }, [refresh]);
+  // The start of the list is a safe moment to take new code.
+  useEffect(() => { refresh().then(() => updateIfOld(api.liveVersion)); }, [refresh]);
+  // A link that you sent from your phone is here when you come back to this window.
+  useEffect(() => {
+    const seen = () => { if (document.visibilityState === "visible") refresh(); };
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, [refresh]);
   const collecting = !!items?.some(isCollecting);
   useEffect(() => {
     if (!collecting) return;
@@ -110,7 +118,7 @@ export function List({ mode, onMode, onRead }: { mode: Mode; onMode(m: Mode): vo
         <ModeSwitch mode={mode} onMode={onMode} />
       </header>
       <form className="add" onSubmit={(e) => { e.preventDefault(); if (link.trim()) { saveLink(link); setLink(""); } }}>
-        <input data-add value={link} onChange={(e) => setLink(e.target.value)} aria-label="Link to add" placeholder="Paste a link or text, or drop a file anywhere" autoComplete="off" />
+        <input data-add value={link} onChange={(e) => setLink(e.target.value)} aria-label="Link to add" placeholder="Paste a link or text" autoComplete="off" />
         <button className="lit" type="submit" disabled={!link.trim() || !!busy}>Add</button>
         <button className="plain" type="button" onClick={() => picker.current!.click()}>Choose a file</button>
         <input ref={picker} type="file" hidden multiple accept={ACCEPT} onChange={(e) => { if (e.target.files?.length) files(e.target.files); e.target.value = ""; }} />
@@ -167,7 +175,10 @@ export function List({ mode, onMode, onRead }: { mode: Mode; onMode(m: Mode): vo
           </li>
         ))}
       </ul>
-      {items && <button className="plain foot" onClick={() => api.slips().then(setSlips, (e) => setMessage(e.message))}>Your slips</button>}
+      {items && <div className="row foot">
+        <button className="plain" onClick={() => api.slips().then(setSlips, (e) => setMessage(e.message))}>Your slips</button>
+        <a className="plain" href="/phone">Send from your phone</a>
+      </div>}
     </main>
   );
 }

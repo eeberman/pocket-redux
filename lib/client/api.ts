@@ -1,5 +1,8 @@
 import { CHUNK, type Item, type ItemWithText, type Slip } from "../types.ts";
 
+/** The version that the server runs, as the last list told it. */
+export let liveVersion: string | null = null;
+
 export async function api<T = unknown>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {};
   let res: Response;
@@ -8,8 +11,11 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
   } catch {
     throw new Error("The app could not reach its server. Check your connection.");
   }
+  liveVersion = res.headers.get("x-app-version") || liveVersion;
   if (res.status === 401 && path !== "login") {
-    location.assign("/login");
+    // After sign-in, a shared link still gets saved.
+    const here = location.pathname + location.search;
+    location.assign(here === "/" ? "/login" : `/login?next=${encodeURIComponent(here)}`);
     throw new Error("Sign in first.");
   }
   const body = await res.json().catch(() => ({}));

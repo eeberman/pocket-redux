@@ -7,7 +7,8 @@ export type Kind = "article" | "epub" | "pdf";
  */
 export type Status = "uploading" | "ready" | "failed";
 
-/** s = section (chapter); o = character offset in that section, or page index for a PDF. */
+/** s = section (chapter); o = character offset in that section, or page index for a PDF. On a sideways phone,
+ * a PDF page is several screens, and the part after the decimal point says which one. */
 export type Position = { s: number; o: number };
 
 /** A PDF or ebook that a saved page links to. */
@@ -33,6 +34,7 @@ export type Item = {
   /** The one line that the reader wrote at the end. */
   kept: string | null;
   addedAt: string;
+  /** When you last read in it, on any device. */
   openedAt: string | null;
   finishedAt: string | null;
   droppedAt: string | null;

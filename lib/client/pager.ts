@@ -60,9 +60,10 @@ export class FlowSource implements Source {
   }
   private dress(sheet: HTMLElement) {
     const { width, height, size, bleed } = this.g;
-    const side = Math.round(bleed ? 24 : width * 0.12);
+    // On a sideways phone, the lines would be too long to follow, so the margins grow.
+    const side = Math.round(bleed ? Math.max(24, (width - size * 34) / 2) : width * 0.12);
     const line = Math.round(size * 1.55);
-    const top = bleed ? 56 : Math.round(height * 0.085);
+    const top = bleed ? (height < 500 ? 24 : 56) : Math.round(height * 0.085);
     const set = (k: string, v: number) => sheet.style.setProperty(k, `${v}px`);
     sheet.style.width = `${width}px`;
     sheet.style.height = `${height}px`;
@@ -157,6 +158,8 @@ export class FlowSource implements Source {
 export class PdfSource implements Source {
   sections = 1;
   wide: boolean;
+  /** A sideways phone shows a page across its full width, in this many screens from top to bottom. */
+  private strips = 1;
   private g!: Geometry;
   private drawn = new Map<number, Promise<HTMLCanvasElement>>();
   private done = new Map<number, HTMLCanvasElement>();
@@ -166,15 +169,22 @@ export class PdfSource implements Source {
     return new PdfSource(doc, v.width / v.height);
   }
   shape(vw: number, vh: number, two: boolean, bleed: boolean) {
+    this.strips = 1;
+    if (bleed && vw > vh && !this.wide) {
+      // Each screen repeats a little of the one before, so that no line is cut in half on both.
+      const REPEAT = 44;
+      this.strips = Math.max(1, Math.ceil((vw / this.aspect - REPEAT) / (vh - REPEAT)));
+      return { width: vw, height: vh };
+    }
     const room = bleed ? { w: vw, h: vh } : { w: (vw - 88) / (two ? 2 : 1), h: vh - 32 };
     const width = Math.min(room.w, room.h * this.aspect);
     return { width: Math.floor(width), height: Math.floor(width / this.aspect) };
   }
   layout(g: Geometry) {
-    if (this.g?.width !== g.width) { this.drawn.clear(); this.done.clear(); }
+    if (this.g?.width !== g.width || this.g.height !== g.height) { this.drawn.clear(); this.done.clear(); }
     this.g = g;
   }
-  count() { return this.doc.numPages; }
+  count() { return this.doc.numPages * this.strips; }
   private draw(p: number): Promise<HTMLCanvasElement> {
     let job = this.drawn.get(p);
     if (!job) {
@@ -184,8 +194,9 @@ export class PdfSource implements Source {
         const page = await this.doc.getPage(p + 1);
         const base = page.getViewport({ scale: 1 });
         // On a phone, draw extra detail so that pinch zoom stays sharp.
-        const density = Math.max(devicePixelRatio, 2);
-        const viewport = page.getViewport({ scale: Math.min(width / base.width, height / base.height) * density });
+        const across = width / base.width;
+        const density = this.strips > 1 ? 2 : this.g.bleed ? 4 : Math.max(devicePixelRatio, 2);
+        const viewport = page.getViewport({ scale: (this.strips > 1 ? across : Math.min(across, height / base.height)) * density });
         const canvas = document.createElement("canvas");
         canvas.width = viewport.width; canvas.height = viewport.height;
         canvas.style.width = `${viewport.width / density}px`;
@@ -195,17 +206,19 @@ export class PdfSource implements Source {
       })();
       this.drawn.set(p, job);
       job.catch(() => this.drawn.delete(p));
-      if (this.drawn.size > 9) {
+      // A phone has little memory for pictures.
+      if (this.drawn.size > (this.g.bleed ? 4 : 9)) {
         const far = [...this.drawn.keys()].sort((a, b) => Math.abs(b - p) - Math.abs(a - p))[0];
         this.drawn.delete(far); this.done.delete(far);
       }
     }
     return job;
   }
-  print(sheet: HTMLElement, _s: number, p: number) {
+  print(sheet: HTMLElement, _s: number, at: number) {
+    const p = Math.floor(at / this.strips), strip = at % this.strips, { strips } = this;
     sheet.style.width = `${this.g.width}px`;
     sheet.style.height = `${this.g.height}px`;
-    sheet.dataset.section = `pdf${p}`;
+    sheet.dataset.section = `pdf${at}`;
     const show = (from: HTMLCanvasElement) => {
       // One canvas cannot be in two places, and a turning page is on two sheets.
       const copy = document.createElement("canvas");
@@ -213,18 +226,22 @@ export class PdfSource implements Source {
       copy.getContext("2d")!.drawImage(from, 0, 0);
       copy.setAttribute("role", "img");
       copy.setAttribute("aria-label", `Page ${p + 1}`);
+      if (strips > 1) {
+        const spare = (from.height / from.width) * this.g.width - this.g.height;
+        copy.style.cssText += `;position:absolute;left:0;top:${-Math.max(0, spare) * (strip / (strips - 1))}px`;
+      }
       sheet.replaceChildren(copy);
     };
     const ready = this.done.get(p);
     if (ready) show(ready);
     else {
       sheet.replaceChildren();
-      this.draw(p).then((c) => { if (sheet.dataset.section === `pdf${p}`) show(c); }, () => {});
+      this.draw(p).then((c) => { if (sheet.dataset.section === `pdf${at}`) show(c); }, () => {});
     }
-    for (const n of [p + 1, p + 2, p + 3, p - 1, p - 2]) if (n >= 0 && n < this.doc.numPages) this.draw(n).catch(() => {});
+    for (const n of this.g.bleed ? [p + 1, p - 1] : [p + 1, p + 2, p + 3, p - 1, p - 2]) if (n >= 0 && n < this.doc.numPages) this.draw(n).catch(() => {});
   }
-  pageOf({ o }: Position) { return Math.min(this.doc.numPages - 1, Math.max(0, o)); }
-  offsetAt({ p }: Place) { return p; }
+  pageOf({ o }: Position) { return Math.min(this.count() - 1, Math.max(0, Math.floor(o * this.strips + 0.001))); }
+  offsetAt({ p }: Place) { return p / this.strips; }
   share(_s: number, o: number) { return o / this.doc.numPages; }
   dispose() { this.doc.loadingTask.destroy(); }
 }
@@ -269,12 +286,14 @@ export class Pager {
     el.className = `sheet ${name}`;
     return el;
   }
+  /** Shows another place in the text, for example where you stopped on another device. */
+  moveTo(position: Position) { this.anchor = position; this.relayout(); }
   set(prefs: Prefs) { this.prefs = prefs; this.relayout(); }
   relayout() {
     const vw = this.host.clientWidth, vh = this.host.clientHeight;
     if (!vw || !vh) return;
     this.finish?.();
-    const bleed = vw < 700;
+    const bleed = vw < 700 || vh < 500;
     const two = this.prefs.two && !this.source.wide && vw >= 900 && vw / vh > 1.1;
     this.g = { ...this.source.shape(vw, vh, two, bleed, this.prefs.size), two, bleed, size: this.prefs.size };
     this.source.layout(this.g);

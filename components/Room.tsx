@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import * as api from "../lib/client/api.ts";
 import { enter, exit } from "../lib/client/fullscreen.ts";
 import { readPrefs, writePrefs, type Mode, type Prefs } from "../lib/client/prefs.ts";
+import { updateIfOld } from "../lib/client/version.ts";
 import type { Item } from "../lib/types.ts";
 import { List } from "./List.tsx";
 import { Reader } from "./Reader.tsx";
@@ -27,6 +28,7 @@ export function Room() {
     setProblem(null);
     try {
       const items = await api.list();
+      if (updateIfOld(api.liveVersion)) return;
       const current = items.filter((i) => i.status === "ready" && i.openedAt && !i.finishedAt && !i.droppedAt)
         .sort((a, b) => b.openedAt!.localeCompare(a.openedAt!))[0];
       setPlace(current ? { at: "cover", item: current } : items.length ? { at: "black" } : { at: "list" });
@@ -61,7 +63,7 @@ export function Room() {
         </main>
       );
     case "black":
-      return <button className="black" autoFocus onClick={() => setPlace({ at: "list" })}><span>Click for your list</span></button>;
+      return <button className="black" autoFocus onClick={() => setPlace({ at: "list" })}><span><span className="mouse">Click</span><span className="touch">Tap</span> for your list</span></button>;
     case "list":
       return <List mode={prefs.mode} onMode={(mode) => change({ mode })} onRead={read} />;
   }
@@ -85,7 +87,8 @@ function Cover({ item, mode, onMode, onRead, onList }: { item: Item; mode: Mode;
       {(item.author || item.site) && <p className="by">{item.author || item.site}</p>}
       <button className="lit" autoFocus onClick={onRead}>Keep reading</button>
       <ModeSwitch mode={mode} onMode={onMode} />
-      <p className="keys"><kbd>→</kbd> turns the page. <kbd>N</kbd> opens a slip for a stray thought. Hold <kbd>Esc</kbd> for {mode === "work" ? "one second" : "five seconds"} to leave.</p>
+      <p className="keys touch">Swipe to turn the page. Tap the middle for the controls. Hold “Hold to leave” for {mode === "work" ? "one second" : "five seconds"} to leave.</p>
+      <p className="keys mouse"><kbd>→</kbd> turns the page. <kbd>N</kbd> opens a slip for a stray thought. Hold <kbd>Esc</kbd> for {mode === "work" ? "one second" : "five seconds"} to leave.</p>
       <button className="plain" onClick={onList}>Go to the list</button>
     </main>
   );

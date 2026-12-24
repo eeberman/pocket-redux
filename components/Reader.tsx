@@ -10,7 +10,7 @@ import { FlowSource, Pager, PdfSource, type Source, type View } from "../lib/cli
 import { PlaceKeeper } from "../lib/client/place.ts";
 import { openPdf } from "../lib/client/pdf.ts";
 import { HOLD_MS, SIZES, type Light, type Prefs } from "../lib/client/prefs.ts";
-import type { ItemWithText } from "../lib/types.ts";
+import type { ItemWithText, Position } from "../lib/types.ts";
 
 type Props = {
   id: string; prefs: Prefs; onPrefs(p: Partial<Prefs>): void;
@@ -36,7 +36,9 @@ async function openBook(item: ItemWithText, reflow: () => void): Promise<{ sourc
   if (item.kind === "article") {
     const stills = item.stills ? unzipSync(await api.download(item.id, item.stills)) : {};
     const urls = new Map(Object.entries(stills).map(([n, b]) => [n, URL.createObjectURL(new Blob([new Uint8Array(b)], { type: "image/jpeg" }))]));
-    const html = cleanHtml((item.html ?? "").replace(/"reader:(\d+)"/g, (_, n) => `"${urls.get(n) ?? ""}"`));
+    // A picture that is not there says so. It must never be an empty box.
+    const html = cleanHtml((item.html ?? "").replace(/<img[^>]*"reader:(\d+)"[^>]*>/g, (img, n) =>
+      urls.has(n) ? img.replace(`"reader:${n}"`, `"${urls.get(n)}"`) : "<aside>A picture is missing here. In your list, open the options of this piece and choose “Get the page again”.</aside>"));
     const by = [item.author, item.site].filter(Boolean).join(", ");
     const head = document.createElement("header");
     head.append(Object.assign(document.createElement("h1"), { textContent: item.title }));
@@ -72,7 +74,8 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [slip, setSlip] = useState(false);
+  /** "came": it opened by itself. On a phone it then waits for a tap, because the keyboard would cover the page. */
+  const [slip, setSlip] = useState<false | "asked" | "came">(false);
   const [note, setNote] = useState<string | null>(null);
   const [bar, setBar] = useState(false);
   const [contents, setContents] = useState(false);
@@ -84,6 +87,7 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
   // Open the piece.
   useEffect(() => {
     let gone = false;
+    let moveTo: ((to: Position) => void) | null = null;
     const place = new PlaceKeeper(id);
     (async () => {
       try {
@@ -94,18 +98,29 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
         setKind(item.kind);
         setChapters(book.chapters ?? book.sections.map((b, s) => ({ s, title: b.title })).filter((c) => c.title));
         const bulk = Math.max(5, Math.min(26, (item.words || item.pages * 400) / 2500 + 4));
-        let first = true;
+        let quiet = true;
         pager.current = new Pager(host.current!, book.source, place.start(item), { size: latest.current.prefs.size, two: true }, bulk, (v) => {
           setView(v);
-          if (first) first = false;
-          else place.set(v.position, v.progress);
+          if (!quiet) place.set(v.position, v.progress);
         }, () => latest.current.onEnd());
+        quiet = false;
+        moveTo = (to) => { quiet = true; pager.current?.moveTo(to); quiet = false; };
+        if (item.kind === "pdf" && !source.current.wide && innerWidth < 700) setNote("Turn your phone sideways for larger text");
         // Reading a finished or dropped piece again makes it the current piece.
-        api.patch(id, { openedAt: new Date().toISOString(), finishedAt: null, droppedAt: null }).catch(() => {});
+        const at = new Date().toISOString();
+        place.opened(at);
+        api.patch(id, { openedAt: at, finishedAt: null, droppedAt: null }).catch(() => {});
       } catch (e) { if (!gone) setError((e as Error).message); }
     })();
+    // A phone often stops an app without "pagehide", so the place goes online as soon as the page is out of sight.
+    const seen = async () => {
+      if (document.visibilityState === "hidden") return place.sync();
+      const to = moveTo && await place.elsewhere(() => api.load(id));
+      if (to && !gone) { moveTo!(to); setNote("Moved to the place you reached on your other device"); }
+    };
     addEventListener("pagehide", place.sync);
-    return () => { gone = true; place.sync(); removeEventListener("pagehide", place.sync); pager.current?.dispose(); pager.current = null; };
+    document.addEventListener("visibilitychange", seen);
+    return () => { gone = true; place.sync(); removeEventListener("pagehide", place.sync); document.removeEventListener("visibilitychange", seen); pager.current?.dispose(); pager.current = null; };
   }, [id]);
 
   useEffect(() => { pager.current?.set({ size: prefs.size, two: true }); }, [prefs.size]);
@@ -161,7 +176,7 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
         // Only a browser that gives us these keys gets here: Alt-Tab, Ctrl-T, Ctrl-W and others.
         if (/^(Control|Meta|Alt|Shift)$/.test(e.key)) return;
         e.preventDefault();
-        setSlip(true);
+        setSlip("asked");
         return;
       }
       if (copying || (field && field.value && !["PageDown", "PageUp"].includes(e.key))) return;
@@ -169,17 +184,17 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
       const back = e.key === "ArrowLeft" || e.key === "ArrowUp" || e.key === "PageUp" || (e.key === " " && e.shiftKey);
       const on = e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "PageDown" || (e.key === " " && !e.shiftKey);
       if (back || on) { e.preventDefault(); restore(); turn(back ? -1 : 1); }
-      else if (!field && e.key.toLowerCase() === "n") { e.preventDefault(); restore(); setSlip(true); }
+      else if (!field && e.key.toLowerCase() === "n") { e.preventDefault(); restore(); setSlip("asked"); }
     };
     const up = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !hold.current) return;
-      if (release() < TAP_MS) latest.current.big ? setBig(null) : setSlip((open) => !open);
+      if (release() < TAP_MS) latest.current.big ? setBig(null) : setSlip((open) => (open ? false : "asked"));
     };
     let away = false;
     const blur = () => { release(); away = true; };
-    const focus = () => { if (away) { away = false; setSlip(true); } };
+    const focus = () => { if (away) { away = false; setSlip("came"); } };
     // Some browsers keep Esc for themselves and just end full screen. That is the same reflex.
-    const screen = () => { if (!document.fullscreenElement && !hold.current) setSlip(true); };
+    const screen = () => { if (!document.fullscreenElement && !hold.current) setSlip("came"); };
     const click = () => restore();
     addEventListener("keydown", down); addEventListener("keyup", up);
     addEventListener("blur", blur); addEventListener("focus", focus);
@@ -220,7 +235,33 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
     audio.play().then(() => setNote("Playing. Click again to pause."), () => setNote("The recording did not play."));
   };
 
+  // A swipe turns the page like a finger on paper. While you are zoomed in, a finger moves the page instead.
+  const finger = useRef<{ x: number; y: number } | null>(null);
+  const swiped = useRef(0);
+  const zoomed = () => (visualViewport?.scale ?? 1) > 1.05;
+  const touchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    finger.current = e.touches.length === 1 && !zoomed() ? { x: t.clientX, y: t.clientY } : null;
+  };
+  const touchEnd = (e: React.TouchEvent) => {
+    const from = finger.current, t = e.changedTouches[0];
+    finger.current = null;
+    if (!from || !getSelection()?.isCollapsed) return;
+    const dx = t.clientX - from.x, dy = t.clientY - from.y;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    swiped.current = performance.now();
+    setSlip(false); setContents(false); setBar(false);
+    pager.current?.turn(dx < 0 ? 1 : -1);
+  };
+  useEffect(() => {
+    const vv = visualViewport;
+    const mark = () => host.current?.classList.toggle("zoomed", zoomed());
+    vv?.addEventListener("resize", mark);
+    return () => vv?.removeEventListener("resize", mark);
+  }, []);
+
   const clickPage = (e: React.MouseEvent) => {
+    if (performance.now() - swiped.current < 400 || zoomed()) return;
     const img = (e.target as Element).closest<HTMLImageElement>(".flow img");
     if (img && img.clientWidth >= 100) {
       e.preventDefault();
@@ -263,7 +304,7 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
 
   return (
     <main className={`reader ${prefs.light} ${kind ?? ""}`}>
-      <div className="desk" ref={host} onClick={clickPage} />
+      <div className="desk" ref={host} onClick={clickPage} onTouchStart={touchStart} onTouchEnd={touchEnd} onTouchCancel={() => { finger.current = null; }} />
       {!view && !error && <p className="wait" role="status">Opening</p>}
       {error && <div className="wait" role="alert"><p>{error}</p><button className="lit" onClick={onLeave}>Put it down</button></div>}
       {view && <p className="sr" aria-live="polite">Page {view.page} of {view.pages}</p>}
@@ -271,6 +312,7 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
       <nav className={`bar ${bar ? "on" : ""}`} aria-label="Reading controls" onFocus={() => setBar(true)}>
         <button onPointerDown={press} onPointerUp={release} onPointerLeave={release} onPointerCancel={release} onContextMenu={(e) => e.preventDefault()}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.repeat) press(); }} onKeyUp={(e) => { if (e.key === "Enter") release(); }}>Hold to leave</button>
+        <button className="touch" onClick={() => { setBar(false); setContents(false); setSlip("asked"); }}>Write a slip</button>
         <span className="gap" />
         {chapters.length > 1 && <button aria-expanded={contents} onClick={() => setContents((c) => !c)}>Contents</button>}
         {kind !== "pdf" && <>
@@ -290,7 +332,7 @@ export function Reader({ id, prefs, onPrefs, onSlip, onLeave, onEnd }: Props) {
       )}
       {slip && (
         <form className="slip" onSubmit={(e) => { e.preventDefault(); writeSlip(new FormData(e.currentTarget).get("t") as string); }}>
-          <input name="t" autoFocus autoComplete="off" maxLength={200} aria-label="A stray thought" placeholder="On your mind?" />
+          <input name="t" autoFocus={slip === "asked" || !matchMedia("(pointer: coarse)").matches} autoComplete="off" maxLength={200} aria-label="A stray thought" placeholder="On your mind?" />
         </form>
       )}
       {big && (

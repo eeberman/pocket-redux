@@ -1,7 +1,7 @@
 import { guard } from "../../../lib/auth.ts";
 import { createItem, listItems } from "../../../lib/items.ts";
 
-export const GET = guard(async () => Response.json(await listItems()));
+export const GET = guard(async () => Response.json(await listItems(), { headers: { "x-app-version": process.env.NEXT_PUBLIC_VERSION ?? "" } }));
 
 export const POST = guard(async (req) => {
   const b = await req.json().catch(() => ({}));

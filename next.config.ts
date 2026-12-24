@@ -21,6 +21,7 @@ const csp = [
 ].join("; ");
 
 const config: NextConfig = {
+  env: { NEXT_PUBLIC_VERSION: process.env.VERCEL_GIT_COMMIT_SHA ?? "" },
   serverExternalPackages: ["linkedom", "@mozilla/readability", "playwright-core", "@sparticuz/chromium"],
   // The packed browser is data, so the build does not see that the server needs it.
   outputFileTracingIncludes: { "/api/save": ["./node_modules/@sparticuz/chromium/bin/**", "./node_modules/playwright-core/browsers.json"] },

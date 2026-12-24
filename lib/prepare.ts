@@ -104,6 +104,13 @@ export function prepare(document: Document): void {
     if (what) v.replaceWith(make("p", mark(what)));
   }
 
+  // The author, the date and the author's life story stand above many texts. The first page already names the author.
+  // The extractor still needs these blocks to find that name, so they get a mark and go afterwards.
+  for (const el of root.querySelectorAll("[class]")) {
+    if (!/(^|[\s_-])(byline|author-?(bio|info|overlay|details)|article-?meta|post-?meta|entry-?meta)([\s_-]|$)/i.test(el.getAttribute("class")!)) continue;
+    if (clean(el.textContent).length < 900 && !el.querySelector("h1,h2,h3,figure")) el.setAttribute("data-reader-byline", "");
+  }
+
   // News sites put photos in side boxes. A box with only a photo and its caption is a figure.
   for (const side of root.querySelectorAll("aside")) {
     const imgs = [...side.querySelectorAll("img[src]")], words = clean(side.textContent);

@@ -74,3 +74,11 @@ Paywall workarounds, highlighting, folders, tags, copy-locked (DRM) ebooks, more
 - The work computer does not allow installations, so the app is a website behind a passphrase.
 - Sending a link from the phone's share menu is not built yet.
 - PDF text can look small on a laptop, because PDF pages keep their original layout.
+
+## The phone
+
+- **Sending:** on Android, the installed app is in the Share menu. On iPhone, a shortcut does the same job. The page "Send from your phone" in the list gives the steps. The shortcut has a key that can only add links.
+- **Reading:** one page at a time. A swipe or a tap at the edge turns the page, and a tap in the middle shows the controls. A PDF shows larger when the phone is sideways.
+- **One place in the text:** the device that you read on last decides where every other device opens.
+- **Leaving:** a phone does not let an app hold its Home gesture. The hold and the slip work inside the app only.
+- **New versions:** the app takes new code by itself when you open it or go to the list.

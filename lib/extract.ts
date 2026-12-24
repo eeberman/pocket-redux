@@ -19,6 +19,13 @@ const tidy = (s: string | null | undefined, max = 300) => {
   return t ? t.slice(0, max) : null;
 };
 
+/** "A cheating scandal - ESPN" is a title for a browser tab. */
+export function withoutSite(title: string, names: string[]): string {
+  const [, main, end] = title.match(/^(.{8,}?)\s+[-–—|·•]\s+([^-–—|·•]{2,40})$/) ?? [];
+  const plain = (s: string) => s.toLowerCase().replace(/\.(com|org|net|co|io)$/, "").replace(/[^a-z0-9]/g, "");
+  return end && names.some((n) => plain(n) && plain(n) === plain(end)) ? main : title;
+}
+
 /** The words of an element, with a space between its parts: <div>2025</div><div>Report</div> is "2025 Report". */
 function text(el: Element | null | undefined): string {
   const parts: string[] = [];
@@ -101,10 +108,12 @@ export function extract(source: string, address: string): Extracted {
   const body = isArticle ? { html: article!.content ?? "", words: found } : plain && plain.words >= MIN_WORDS ? plain : null;
   if (body && isArticle) {
     const { document: text } = parseHTML(`<!doctype html><html><head></head><body>${body.html}</body></html>`);
-    if (restoreFigures(text as unknown as Document, figures)) body.html = text.body.innerHTML;
+    const bylines = text.querySelectorAll("[data-reader-byline]");
+    bylines.forEach((b: Element) => b.remove());
+    if (restoreFigures(text as unknown as Document, figures) || bylines.length) body.html = text.body.innerHTML;
   }
   return {
-    title: tidy(article?.title) ?? title,
+    title: withoutSite(tidy(article?.title) ?? title, [tidy(article?.siteName) ?? site, host]),
     author: tidy(article?.byline, 120),
     site: tidy(article?.siteName) ?? site,
     excerpt: tidy(article?.excerpt) ?? meta("description"),

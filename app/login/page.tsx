@@ -11,7 +11,9 @@ export default function Login() {
     setBusy(true); setError(null);
     try {
       await api("login", { method: "POST", json: { passphrase } });
-      location.replace("/");
+      const next = new URLSearchParams(location.search).get("next") ?? "/";
+      // Only a page of this app.
+      location.replace(/^\/(?![/\\])/.test(next) ? next : "/");
     } catch (x) { setError((x as Error).message); setBusy(false); }
   };
   return (

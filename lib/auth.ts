@@ -37,6 +37,16 @@ function allowed(req: Request): boolean {
   return !!cookie && same(cookie, session(pass));
 }
 
+/** Lets a phone shortcut add links, and nothing else. It comes from the passphrase, so a new passphrase ends it. */
+export function saveKey(): string | null {
+  const pass = process.env.READER_PASSPHRASE;
+  return pass && pass.length >= MIN_PASSPHRASE ? createHmac("sha256", session(pass)).update("save only").digest("base64url").slice(0, 32) : null;
+}
+export function isSaveKey(given: unknown): boolean {
+  const key = saveKey();
+  return !!key && typeof given === "string" && same(given.trim(), key);
+}
+
 /** Another website must not be able to use the library through this browser. */
 export function crossSite(req: Request): boolean {
   const site = req.headers.get("sec-fetch-site");

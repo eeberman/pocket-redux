@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { guard, signIn } from "../lib/auth.ts";
+import { guard, signIn, isSaveKey, saveKey } from "../lib/auth.ts";
 import { postLinks } from "../lib/post.ts";
 import { nameOf } from "../lib/items.ts";
-import { extract } from "../lib/extract.ts";
+import { extract, withoutSite } from "../lib/extract.ts";
 import { decode } from "../lib/fetch-page.ts";
 import { assertPublic, cleanUrl, isPrivateAddress } from "../lib/url.ts";
 
@@ -132,4 +132,29 @@ test("photos are found behind an empty advertisement, with the address on a sour
   const p = `<p>${"A long paragraph, with commas, for readers. ".repeat(15)}</p>`;
   const { html } = extract(`<html><body><article class="ad"></article><article>${p}<aside class="inline"><figure><picture><source data-srcset="/s.jpg?w=570, /s.jpg?w=1140 2x"><img class="lazyload"></picture><figcaption>The quarry</figcaption></figure></aside>${p}</article></body></html>`, "https://a.com/z");
   assert.match(html!, /https:\/\/a\.com\/s\.jpg\?w=570[^]*The quarry/);
+});
+
+test("the name of the site leaves the title, and a real subtitle stays", () => {
+  assert.equal(withoutSite("A cheating scandal at the Championship - ESPN", ["ESPN.com", "espn.com"]), "A cheating scandal at the Championship");
+  assert.equal(withoutSite("The long game - a history", ["ESPN.com"]), "The long game - a history");
+});
+
+test("the block with the author and date goes, and the author's name stays known", () => {
+  const p = `<p>${"A long paragraph, with commas, for readers. ".repeat(15)}</p>`;
+  const page = extract(`<html><head><meta name="author" content="Kent B"></head><body><article><div class="article-meta"><ul class="authors"><li>Kent B, Dec 15 <a href="#">Close</a><ul>Kent B is an award-winning reporter</ul></li></ul></div>${p}${p}</article></body></html>`, "https://a.com/z");
+  assert.doesNotMatch(page.html!, /award-winning/);
+  assert.equal(page.author, "Kent B");
+});
+
+test("the save key adds links and is not the passphrase", () => {
+  const before = process.env.READER_PASSPHRASE;
+  process.env.READER_PASSPHRASE = "four random words here";
+  const key = saveKey()!;
+  assert.equal(key.length, 32);
+  assert.ok(isSaveKey(key) && isSaveKey(` ${key}\n`));
+  assert.ok(!isSaveKey("four random words here") && !isSaveKey("") && !isSaveKey(null));
+  process.env.READER_PASSPHRASE = "another long passphrase";
+  assert.ok(!isSaveKey(key));
+  if (before === undefined) delete process.env.READER_PASSPHRASE; else process.env.READER_PASSPHRASE = before;
+  if (before === undefined) assert.ok(!isSaveKey(key));
 });
