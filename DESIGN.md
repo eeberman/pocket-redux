@@ -52,6 +52,8 @@ In both modes the list is closed while you read. To change pieces, you put the c
 ## What goes in
 
 Web links, PDF, EPUB, Word, HTML, Markdown, plain text and pasted text.
+If a page's point is its files, such as a list of slide decks, the app names them and you choose. You asked for that page, so this is an answer and not a suggestion.
+Slides show one at a time.
 From the phone, you share a link to the app and it joins the list.
 
 ## Not in the first version

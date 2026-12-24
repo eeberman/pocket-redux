@@ -38,7 +38,9 @@ async function openBook(item: ItemWithText, reflow: () => void): Promise<{ sourc
   // A file that came from a link gets its real title and length on the first open.
   if (!item.words && !item.pages) {
     const { title, author, lang, words, pages } = await describe(item.kind, bytes, item.title);
-    api.patch(item.id, { title, author, lang, words, pages }).catch(() => {});
+    // A title that is only the file name in the address gives way to the real one.
+    const fromAddress = item.url && decodeURIComponent(item.url).includes(item.title);
+    api.patch(item.id, { ...(fromAddress ? { title } : {}), author, lang, words, pages }).catch(() => {});
   }
   if (item.kind === "pdf") return { source: await PdfSource.create(await openPdf(bytes)), sections: [] };
   const book = openEpub(bytes);

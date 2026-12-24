@@ -15,6 +15,7 @@ export function List({ mode, onMode, onRead }: { mode: Mode; onMode(m: Mode): vo
   const [find, setFind] = useState("");
   const [link, setLink] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const [showFiles, setFiles] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [over, setOver] = useState(false);
@@ -30,9 +31,10 @@ export function List({ mode, onMode, onRead }: { mode: Mode; onMode(m: Mode): vo
     refresh();
   }, [refresh]);
 
-  const saveLink = useCallback((url: string) => run("Collecting the text", async () => {
-    const { item, already } = await api.save(url);
+  const saveLink = useCallback((url: string, title?: string) => run(title ? `Getting “${title}”` : "Collecting the text", async () => {
+    const { item, already } = await api.save(url, title);
     if (already) return "That one is already in your list. It is now at the top.";
+    if (item.files?.length) { setFiles(item.id); return `This page has ${item.files.length === 1 ? "a file" : `${item.files.length} files`}. Choose what you want to read.`; }
     return item.status === "ready" ? `Added “${item.title}”.` : "The link is in your list, but its text did not come through.";
   }), [run]);
   const files = useCallback((list: FileList) => run("Adding", async () => {
@@ -109,6 +111,19 @@ export function List({ mode, onMode, onRead }: { mode: Mode; onMode(m: Mode): vo
               <small>{[i.author, i.site !== i.author && i.site, i.status === "ready" && (i.words || i.pages) && duration(minutes(i)), i.finishedAt && "finished", i.droppedAt && "put down"].filter(Boolean).join(", ")}</small>
               {i.kept && <p className="kept">{i.kept}</p>}
               {i.status === "failed" && <p className="trouble">{i.error}</p>}
+              {!!i.files?.length && (
+                <button className="plain files" aria-expanded={showFiles === i.id} onClick={() => setFiles(showFiles === i.id ? null : i.id)}>
+                  {showFiles === i.id ? "Hide the files" : i.files.length === 1 ? "Show the file on this page" : `Show the ${i.files.length} files on this page`}
+                </button>
+              )}
+              {showFiles === i.id && (
+                <ol className="filelist">
+                  {i.files?.map((f) => {
+                    const mine = items?.find((x) => x.url === f.url && x.status === "ready");
+                    return <li key={f.url}><span>{f.title}</span>{mine ? <small>in your list</small> : <button disabled={!!busy} onClick={() => saveLink(f.url, f.title)} aria-label={`Add ${f.title}`}>Add</button>}</li>;
+                  })}
+                </ol>
+              )}
               {open === i.id && (
                 <div className="row">
                   {i.status === "failed" && <button onClick={() => { setOpen(null); saveLink(i.url!); }}>Try again</button>}

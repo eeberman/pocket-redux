@@ -10,6 +10,9 @@ export type Status = "uploading" | "ready" | "failed";
 /** s = section (chapter); o = character offset in that section, or page index for a PDF. */
 export type Position = { s: number; o: number };
 
+/** A PDF or ebook that a saved page links to. */
+export type FileLink = { title: string; url: string };
+
 export type Item = {
   id: string;
   kind: Kind;
@@ -33,6 +36,8 @@ export type Item = {
   openedAt: string | null;
   finishedAt: string | null;
   droppedAt: string | null;
+  /** Only for a page whose point is its files, such as a list of reports. */
+  files?: FileLink[];
 };
 export type Slip = { id: string; text: string; title: string | null; createdAt: string };
 export type ItemWithText = Item & { html: string | null };

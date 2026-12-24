@@ -30,6 +30,18 @@ test("an article keeps its text and absolute addresses, and loses the page aroun
 test("a page without an article is reported, not saved as empty", () => {
   assert.equal(extract("<html><body><div>Please sign in.</div></body></html>", "https://a.com/").html, null);
 });
+test("a page of files names each file by its row, and keeps its own text", () => {
+  const row = (when: string, name: string, f: string) => `<div><div>${when}</div><div><a href="/s/${f}.pdf">${name}</a></div></div>`;
+  const out = extract(`<html><head><title>Talks</title></head><body><nav><a href="/cv.pdf">CV</a></nav><main><h1>Talks</h1><p>${"Twice a year I give a talk about the trends. ".repeat(8)}</p>
+    ${row("2026 Spring", "The big one", "a")}${row("2025 Spring", "The big one", "b")}<script>x()</script></main></body></html>`, "https://a.com/talks");
+  assert.deepEqual(out.files, [{ url: "https://a.com/s/a.pdf", title: "2026 Spring The big one" }, { url: "https://a.com/s/b.pdf", title: "2025 Spring The big one" }]);
+  assert.match(out.html!, /Twice a year/);
+  assert.doesNotMatch(out.html!, /x\(\)/);
+});
+test("an academic page offers its paper", () => {
+  const out = extract(`<html><head><meta name="citation_pdf_url" content="https://x.org/pdf/12"></head><body><main><h1>On Bridges</h1><p>Short.</p></main></body></html>`, "https://x.org/abs/12");
+  assert.deepEqual(out.files, [{ url: "https://x.org/pdf/12", title: "On Bridges" }]);
+});
 test("old character sets are decoded", () => {
   assert.equal(decode(new Uint8Array([0x93, 0x68, 0x69, 0x94]), "text/html; charset=windows-1252"), "“hi”");
 });

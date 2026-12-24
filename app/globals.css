@@ -57,6 +57,13 @@ button.title:hover { text-decoration: underline; text-decoration-thickness: 1px;
 .list small { display: block; margin-top: 4px; font-size: 14px; color: var(--quiet); }
 .kept { margin-top: 10px; font: italic 400 17px/1.5 var(--read); }
 .trouble { margin-top: 8px; color: #d9b98a; }
+.files { display: block; padding: 8px 0 0; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
+.list .filelist { list-style: none; padding: 0; margin-top: 10px; }
+.list .filelist li { padding: 9px 0; gap: 16px; align-items: baseline; }
+.list .filelist li:last-child { border-bottom: 0; }
+.filelist span { font-family: var(--read); font-size: 17px; overflow-wrap: anywhere; }
+.filelist small { white-space: nowrap; }
+.filelist button { color: var(--page); text-decoration: underline; text-underline-offset: 3px; padding: 2px 0; }
 .list .row { margin-top: 14px; }
 .list .row button, .list .row a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; padding: 4px 0; }
 .list textarea { flex: 1 1 100%; background: #161b19; border-radius: 4px; padding: 10px 14px; resize: none; }

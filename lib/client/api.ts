@@ -20,7 +20,7 @@ export const list = () => api<Item[]>("items");
 export const load = (id: string) => api<ItemWithText>(`items/${id}`);
 export const patch = (id: string, json: object, keepalive = false) => api(`items/${id}`, { method: "PATCH", json, keepalive });
 export const remove = (id: string) => api(`items/${id}`, { method: "DELETE" });
-export const save = (url: string) => api<{ item: Item; already: boolean }>("save", { method: "POST", json: { url } });
+export const save = (url: string, title?: string) => api<{ item: Item; already: boolean }>("save", { method: "POST", json: { url, title } });
 export const slips = () => api<Slip[]>("slips");
 export const addSlip = (itemId: string, text: string) => api("slips", { method: "POST", json: { itemId, text } });
 export const removeSlip = (id: string) => api(`slips?id=${id}`, { method: "DELETE" });

@@ -1,19 +1,59 @@
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
-import { countWords } from "./types.ts";
+import { countWords, type FileLink } from "./types.ts";
 
 export type Extracted = {
   title: string; author: string | null; site: string | null; excerpt: string | null;
-  lang: string | null; html: string | null; words: number;
+  lang: string | null; html: string | null; words: number; files: FileLink[];
 };
 
 /** Below this count, the page most likely gave a sign-in wall or an empty shell. */
 export const MIN_WORDS = 60;
+/** Above this count, a page is worth reading for itself, and its PDFs are only references. */
+const LONG_READ = 400;
 
 const tidy = (s: string | null | undefined, max = 300) => {
   const t = s?.replace(/\s+/g, " ").trim();
   return t ? t.slice(0, max) : null;
 };
+
+/** The words of an element, with a space between its parts: <div>2025</div><div>Report</div> is "2025 Report". */
+function text(el: Element | null | undefined): string {
+  const parts: string[] = [];
+  const walk = (n: Node) => { if (n.nodeType === 3) parts.push(n.textContent ?? ""); else n.childNodes.forEach(walk); };
+  if (el) walk(el);
+  return tidy(parts.join(" "), 1000) ?? "";
+}
+const isFile = (a: Element) => /\.(pdf|epub)$/i.test(URL.parse(a.getAttribute("href") ?? "")?.pathname ?? "");
+
+/** The PDFs and ebooks that a page offers, named by the words that stand around each link. */
+function findFiles(document: Document): FileLink[] {
+  const found = new Map<string, string>();
+  // Academic pages name their PDF here, even when the address does not end in .pdf.
+  const paper = document.querySelector('meta[name="citation_pdf_url"]')?.getAttribute("content");
+  if (paper && URL.canParse(paper)) found.set(paper, text(document.querySelector("h1")) || "The full paper");
+  for (const a of [...document.querySelectorAll("a[href]")].filter(isFile)) {
+    if (a.closest("nav,footer")) continue;
+    // "AI eats the world" can be on a page four times. Its row also says "2025 Spring".
+    let name = text(a);
+    for (let el = a.parentElement; el && [...el.querySelectorAll("a[href]")].filter(isFile).length === 1; el = el.parentElement) {
+      const wider = text(el);
+      if (wider.length > 110) break;
+      if (wider) name = wider;
+    }
+    const url = a.getAttribute("href")!;
+    if (!found.has(url)) found.set(url, name.slice(0, 200) || decodeURIComponent(new URL(url).pathname.split("/").pop()!));
+  }
+  return [...found].slice(0, 100).map(([url, title]) => ({ url, title }));
+}
+
+/** The plain content of a page that is not one long article. */
+function pageText(document: Document): { html: string; words: number } | null {
+  const main = (document.querySelector("main") ?? document.querySelector("article") ?? document.body)?.cloneNode(true) as Element | undefined;
+  if (!main) return null;
+  main.querySelectorAll("script,style,noscript,template,nav,footer,form,button,iframe,svg").forEach((e) => e.remove());
+  return { html: main.innerHTML, words: countWords(main.textContent ?? "") };
+}
 
 export function extract(source: string, address: string): Extracted {
   const { document } = parseHTML(/<html[\s>]/i.test(source) ? source : `<!doctype html><html><head></head><body>${source}</body></html>`);
@@ -40,15 +80,21 @@ export function extract(source: string, address: string): Extracted {
     img.removeAttribute("srcset");
   });
 
+  // These two come first, because Readability takes the page apart.
+  const files = findFiles(document as unknown as Document);
+  const plain = document.querySelector("main,article") || files.length ? pageText(document as unknown as Document) : null;
   const article = new Readability(document as unknown as Document, { charThreshold: 250 }).parse();
-  const words = countWords(article?.textContent ?? "");
+  const found = countWords(article?.textContent ?? "");
+  const isArticle = found >= MIN_WORDS;
+  const body = isArticle ? { html: article!.content ?? "", words: found } : plain && plain.words >= MIN_WORDS ? plain : null;
   return {
     title: tidy(article?.title) ?? title,
     author: tidy(article?.byline, 120),
     site: tidy(article?.siteName) ?? site,
     excerpt: tidy(article?.excerpt) ?? meta("description"),
     lang: article?.lang || lang,
-    html: words >= MIN_WORDS ? article!.content ?? null : null,
-    words: words >= MIN_WORDS ? words : 0,
+    html: body?.html ?? null,
+    words: body?.words ?? 0,
+    files: found >= LONG_READ ? files.filter((f) => f.url === meta("citation_pdf_url")) : files,
   };
 }

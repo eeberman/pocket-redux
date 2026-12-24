@@ -27,7 +27,7 @@ export async function getItem(id: string): Promise<ItemWithText | null> {
 }
 
 const FIELDS = ["kind", "status", "title", "author", "site", "excerpt", "lang", "words", "pages", "parts", "error",
-  "position", "progress", "kept", "openedAt", "finishedAt", "droppedAt"] as const;
+  "position", "progress", "kept", "files", "openedAt", "finishedAt", "droppedAt"] as const;
 type Changes = Partial<ItemWithText>;
 function apply(item: Item, changes: Changes) {
   for (const f of FIELDS) if (changes[f] !== undefined) Object.assign(item, { [f]: changes[f] });
@@ -72,36 +72,38 @@ export const deleteSlip = (id: string) =>
 export type SaveResult = { item: Item; already: boolean };
 
 /** Saves a link. A link whose text cannot be extracted stays in the list, marked as failed. */
-export async function saveLink(input: string): Promise<SaveResult | null> {
+export async function saveLink(input: string, title?: string): Promise<SaveResult | null> {
   const url = cleanUrl(input);
   if (!url) return null;
   // The link goes in first: it is safe even if the site is slow or the request dies.
   const { id, already } = await library.change(({ items }) => {
     const known = items.find((i) => i.url === url);
     if (known) { known.addedAt = now(); return { id: known.id, already: known.status === "ready" }; }
-    const item = { ...blank("article", "failed", url), url, site: new URL(url).hostname.replace(/^www\./, ""), error: "The text was not collected." };
+    const item = { ...blank("article", "failed", title || url), url, site: new URL(url).hostname.replace(/^www\./, ""), error: "The text was not collected." };
     items.push(item);
     return { id: item.id, already: false };
   });
-  if (!already) await collect(id, url);
+  if (!already) await collect(id, url, title);
   return { item: (await find(id))!, already };
 }
 
-async function collect(id: string, url: string) {
+async function collect(id: string, url: string, given?: string) {
   try {
     const page = await fetchPage(url);
     if (page.type === "html") {
       const { html, ...meta } = extract(page.html, page.url);
+      // A page that only leads to one file is that file.
+      if (!html && meta.files.length === 1 && !given) return await collect(id, meta.files[0].url, meta.files[0].title);
       await updateItem(id, html
         ? { ...meta, html, status: "ready", error: null }
-        : { ...meta, status: "failed", error: "The page did not give its text. It can need a sign-in." });
+        : { ...meta, status: "failed", error: meta.files.length ? "This page has files but almost no text." : "The page did not give its text. It can need a sign-in." });
       return;
     }
     const parts = Math.ceil(page.bytes.length / CHUNK);
     for (let n = 0; n < parts; n++) await putChunk(id, n, page.bytes.subarray(n * CHUNK, (n + 1) * CHUNK));
     const name = decodeURIComponent(new URL(page.url).pathname.split("/").pop() || url).replace(/\.(pdf|epub)$/i, "");
     // The reader fills in the page or word count on the first open.
-    await updateItem(id, { kind: page.type, title: name, parts, status: "ready", error: null });
+    await updateItem(id, { kind: page.type, title: given || name, parts, status: "ready", error: null });
   } catch (e) {
     const timeout = e instanceof Error && e.name === "TimeoutError";
     const network = e instanceof TypeError;

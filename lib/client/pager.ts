@@ -8,6 +8,8 @@ type Place = { s: number; p: number };
 /** What the pager needs from a book: how many pages, and how to print one of them on a sheet. */
 export interface Source {
   sections: number;
+  /** Wide pages, such as slides, show one at a time. Two would each get half the screen. */
+  wide?: boolean;
   shape(vw: number, vh: number, two: boolean, bleed: boolean, size: number): { width: number; height: number };
   layout(g: Geometry): void;
   count(s: number): number;
@@ -154,10 +156,11 @@ export class FlowSource implements Source {
 /** Fixed pages. Each sheet shows one drawn PDF page. */
 export class PdfSource implements Source {
   sections = 1;
+  wide: boolean;
   private g!: Geometry;
   private drawn = new Map<number, Promise<HTMLCanvasElement>>();
   private done = new Map<number, HTMLCanvasElement>();
-  private constructor(private doc: PDFDocumentProxy, private aspect: number) {}
+  private constructor(private doc: PDFDocumentProxy, private aspect: number) { this.wide = aspect > 1.15; }
   static async create(doc: PDFDocumentProxy) {
     const v = (await doc.getPage(1)).getViewport({ scale: 1 });
     return new PdfSource(doc, v.width / v.height);
@@ -192,7 +195,7 @@ export class PdfSource implements Source {
       })();
       this.drawn.set(p, job);
       job.catch(() => this.drawn.delete(p));
-      if (this.drawn.size > 14) {
+      if (this.drawn.size > 9) {
         const far = [...this.drawn.keys()].sort((a, b) => Math.abs(b - p) - Math.abs(a - p))[0];
         this.drawn.delete(far); this.done.delete(far);
       }
@@ -272,7 +275,7 @@ export class Pager {
     if (!vw || !vh) return;
     this.finish?.();
     const bleed = vw < 700;
-    const two = this.prefs.two && vw >= 900 && vw / vh > 1.1;
+    const two = this.prefs.two && !this.source.wide && vw >= 900 && vw / vh > 1.1;
     this.g = { ...this.source.shape(vw, vh, two, bleed, this.prefs.size), two, bleed, size: this.prefs.size };
     this.source.layout(this.g);
     this.book.classList.toggle("two", two);
